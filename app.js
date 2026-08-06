@@ -33,17 +33,269 @@ let state = {
   nomeInput:'', tipoInput:'adulto',
   convidados: [],
   calculado:false,
-  contributions:{}, // itemNome -> [{id,guestId,qtd}]
-  draft:{},
-  customItems:[], // {nome, unidade, necessario}
-  customForm:{nome:'', unidade:'kg', qtd:''}
+  contributions:{}, // itemNome -> [{id,guestId,qtd,obs}]
+  draft:{}, // itemNome -> {guestId, qtd, obs}
+  customItems:[], // {nome, unidade, necessario, categoria}
+  customForm:{nome:'', unidade:'kg', qtd:'', categoria:'Carnes'},
+  proporcao: 1, // multiplicador global aplicado aos itens calculados por fórmula
+  bulkText:'', bulkCategoria:'adulto',
+  pendingImport:null, // {entries:[{nome,tipo}], duplicates:[nome,...]}
+  tema: localStorage.getItem('churrasco-tema') || 'brasa',
+  fontScale: Number(localStorage.getItem('churrasco-fonte')) || 1,
+  settingsOpen: false,
+  savedAt: null
 };
+
+function toggleSettings(){
+  state.settingsOpen = !state.settingsOpen;
+  render();
+}
+
+// ---- Persistência local (até 48h) ----
+const STORAGE_KEY = 'churrasco-dados-v1';
+const EXPIRA_MS = 48 * 60 * 60 * 1000; // 48 horas
+
+function persistir(){
+  try{
+    const snapshot = {
+      convidados: state.convidados,
+      calculado: state.calculado,
+      contributions: state.contributions,
+      customItems: state.customItems,
+      proporcao: state.proporcao,
+      savedAt: Date.now()
+    };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
+  }catch(e){
+    // localStorage indisponível (ex: navegação privada) — segue sem salvar
+  }
+}
+
+function restaurarEstado(){
+  try{
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if(!raw) return;
+    const dados = JSON.parse(raw);
+    if(!dados || !dados.savedAt) return;
+    if(Date.now() - dados.savedAt > EXPIRA_MS){
+      localStorage.removeItem(STORAGE_KEY);
+      return;
+    }
+    state.convidados = dados.convidados || [];
+    state.calculado = !!dados.calculado;
+    state.contributions = dados.contributions || {};
+    state.customItems = dados.customItems || [];
+    state.proporcao = dados.proporcao || 1;
+    state.savedAt = dados.savedAt;
+  }catch(e){
+    // dados corrompidos ou storage indisponível — segue com estado vazio
+  }
+}
+
+function tempoRelativo(ms){
+  const diffMin = Math.round((Date.now()-ms)/60000);
+  if(diffMin < 1) return 'agora mesmo';
+  if(diffMin < 60) return `há ${diffMin} min`;
+  const diffH = Math.round(diffMin/60);
+  if(diffH < 24) return `há ${diffH}h`;
+  const diffD = Math.round(diffH/24);
+  return `há ${diffD}d`;
+}
+
+function expiraEm(ms){
+  const restanteMs = EXPIRA_MS - (Date.now()-ms);
+  if(restanteMs <= 0) return 'expira a qualquer momento';
+  const restanteH = restanteMs / 3600000;
+  if(restanteH < 6) return `⚠️ expira em ${Math.max(1,Math.round(restanteH))}h — finalize logo`;
+  if(restanteH < 24) return `expira em ${Math.round(restanteH)}h`;
+  return `expira em ${Math.round(restanteH/24)}d`;
+}
+
+function convidadosSemColaboracao(){
+  const idsComContribuicao = new Set();
+  Object.values(state.contributions).forEach(lista=>{
+    (lista||[]).forEach(c=> idsComContribuicao.add(c.guestId));
+  });
+  return state.convidados.filter(c=> !idsComContribuicao.has(c.id));
+}
+
+function construirRelatorioImpressao(filtro){
+  const ctx = window.__RELATORIO_CTX || {itensCalc:[], adultos:0, adolescentes:0, criancas:0};
+  const titulos = {
+    tudo: 'Relatório completo',
+    completos: 'Itens completos',
+    faltando: 'Itens faltando',
+    naocolab: 'Quem ainda não colaborou'
+  };
+  const dataGeracao = new Date().toLocaleDateString('pt-BR', {day:'2-digit', month:'2-digit', year:'numeric'});
+  let corpo = '';
+
+  if(filtro === 'naocolab'){
+    const semColab = convidadosSemColaboracao();
+    corpo = semColab.length
+      ? `<ul class="ri-lista">${semColab.map(c=>
+          `<li>${esc(c.nome)} <span class="ri-tipo">(${TIPOS[c.tipo].label})</span></li>`
+        ).join('')}</ul>
+        <p class="ri-nota">${semColab.length} de ${state.convidados.length} convidados sem contribuição registrada.</p>`
+      : `<p class="ri-nota">🎉 Todo mundo já colaborou com pelo menos um item!</p>`;
+  } else {
+    (ctx.itensCalc || []).forEach(cat=>{
+      const itensFiltrados = cat.itens.filter(it=>{
+        if(filtro==='completos') return it.status==='completo';
+        if(filtro==='faltando') return it.status!=='completo';
+        return true;
+      });
+      if(!itensFiltrados.length) return;
+      corpo += `<div class="ri-categoria">${esc(cat.nome.toUpperCase())}</div>`;
+
+      const linhaItem = (it) => {
+        const statusTxt = it.status==='completo' ? 'Completo' : (it.lista.length ? `Faltam ${fmt(it.restante,it.unidade)} ${it.unidade}` : 'Ninguém trouxe');
+        const contribs = it.lista.length
+          ? it.lista.map(c=>{
+              const g = state.convidados.find(x=>x.id===c.guestId);
+              return `${esc(g?g.nome:'?')}: ${fmt(c.qtd,it.unidade)} ${it.unidade}`;
+            }).join(' · ')
+          : '—';
+        return `<div class="ri-item">
+          <div class="ri-item-linha">
+            <b>${esc(it.nome)}</b>
+            <span class="ri-status ${it.status}">${statusTxt}</span>
+          </div>
+          <div class="ri-sub">${fmt(it.atribuido,it.unidade)} de ${fmt(it.necessario,it.unidade)} ${it.unidade} · ${contribs}</div>
+        </div>`;
+      };
+
+      if(filtro === 'faltando'){
+        const parciais = itensFiltrados.filter(it=>it.status==='parcial');
+        const semNada = itensFiltrados.filter(it=>it.status==='faltante');
+        if(parciais.length){
+          corpo += `<div class="ri-subgrupo">🟠 Parcialmente cobertos</div>`;
+          parciais.forEach(it=> corpo += linhaItem(it));
+        }
+        if(semNada.length){
+          corpo += `<div class="ri-subgrupo">⚪ Ninguém trouxe ainda</div>`;
+          semNada.forEach(it=> corpo += linhaItem(it));
+        }
+      } else {
+        itensFiltrados.forEach(it=> corpo += linhaItem(it));
+      }
+    });
+    if(!corpo) corpo = `<p class="ri-nota">Nenhum item nessa condição no momento.</p>`;
+  }
+
+  return `
+    <div class="ri-header">
+      <div class="ri-eyebrow">🔥 CHURRASCO COLETIVO</div>
+      <h1 class="ri-titulo">${titulos[filtro] || 'Relatório'}</h1>
+      <div class="ri-meta">${ctx.adultos} adultos · ${ctx.adolescentes} adolescentes · ${ctx.criancas} crianças · gerado em ${dataGeracao}</div>
+    </div>
+    ${corpo}
+    <div class="ri-rodape">Organizado por ${esc(ORGANIZADOR.nome)} · ${esc(ORGANIZADOR.telefone)}<br>Churrasco Coletivo · ${APP_VERSION}</div>
+  `;
+}
+
+function imprimir(filtro){
+  document.getElementById('area-impressao').innerHTML = construirRelatorioImpressao(filtro);
+  document.body.classList.add('modo-impressao');
+  window.print();
+}
+window.addEventListener('afterprint', ()=>{
+  document.body.classList.remove('modo-impressao');
+});
+
+function recomecar(){
+  if(!confirm('Isso vai apagar convidados, contribuições e itens adicionados neste aparelho. Continuar?')) return;
+  localStorage.removeItem(STORAGE_KEY);
+  state.convidados = [];
+  state.calculado = false;
+  state.contributions = {};
+  state.customItems = [];
+  state.proporcao = 1;
+  state.savedAt = null;
+  render();
+}
+
+function baixarBackup(){
+  const snapshot = {
+    convidados: state.convidados,
+    calculado: state.calculado,
+    contributions: state.contributions,
+    customItems: state.customItems,
+    proporcao: state.proporcao,
+    savedAt: Date.now()
+  };
+  const blob = new Blob([JSON.stringify(snapshot, null, 2)], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const dataHoje = new Date().toISOString().slice(0,10);
+  a.href = url;
+  a.download = `churrasco-backup-${dataHoje}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+function abrirRestaurarBackup(){
+  document.getElementById('input-backup').click();
+}
+
+function restaurarBackup(input){
+  const arquivo = input.files[0];
+  if(!arquivo) return;
+  const leitor = new FileReader();
+  leitor.onload = (e)=>{
+    try{
+      const dados = JSON.parse(e.target.result);
+      if(!dados || !Array.isArray(dados.convidados)) throw new Error('formato inválido');
+      if(state.convidados.length && !confirm('Isso vai substituir os dados atuais deste aparelho pelo conteúdo do arquivo de backup. Continuar?')) return;
+      state.convidados = dados.convidados || [];
+      state.calculado = !!dados.calculado;
+      state.contributions = dados.contributions || {};
+      state.customItems = dados.customItems || [];
+      state.proporcao = dados.proporcao || 1;
+      state.savedAt = Date.now();
+      render();
+      alert('Backup restaurado com sucesso!');
+    }catch(err){
+      alert('Não foi possível ler esse arquivo. Confira se é um backup exportado por esta ferramenta.');
+    }
+  };
+  leitor.readAsText(arquivo);
+  input.value = '';
+}
+
+const FONT_STEPS = [0.875, 1, 1.125, 1.25, 1.375];
+
+function aplicarTema(){
+  document.documentElement.setAttribute('data-theme', state.tema);
+}
+function aplicarFonte(){
+  document.documentElement.style.fontSize = (16*state.fontScale)+'px';
+}
+function setTema(nome){
+  state.tema = nome;
+  localStorage.setItem('churrasco-tema', nome);
+  aplicarTema();
+  render();
+}
+function ajustarFonte(dir){
+  const idx = FONT_STEPS.indexOf(state.fontScale);
+  const novoIdx = Math.min(FONT_STEPS.length-1, Math.max(0, (idx===-1?1:idx) + dir));
+  state.fontScale = FONT_STEPS[novoIdx];
+  localStorage.setItem('churrasco-fonte', state.fontScale);
+  aplicarFonte();
+  render();
+}
+
+const ORGANIZADOR = { nome:'Ailton Oliveira', telefone:'(11) 91531-4650' };
+const APP_VERSION = 'v0.14';
 
 function fmt(v,u){ const casas = (u==='un'||u==='latas')?0:1; return v.toFixed(casas).replace('.',','); }
 
-function calcNecessario(it, adultosEq, criancas){
-  if(it.necessario !== undefined) return it.necessario; // custom item: fixed value
-  const bruto = it.porAdulto*adultosEq + it.porCrianca*criancas;
+function calcNecessario(it, adultosEq, criancas, proporcao){
+  if(it.necessario !== undefined) return it.necessario; // custom item: fixed value, não sofre ajuste
+  const bruto = (it.porAdulto*adultosEq + it.porCrianca*criancas) * proporcao;
   return it.arred ? Math.ceil(bruto) : Math.round(bruto*10)/10;
 }
 
@@ -59,10 +311,9 @@ const STATUS = {
 };
 
 function categoriasCompletas(){
-  const cats = CATEGORIAS_BASE.map(c=>({nome:c.nome, itens:c.itens}));
-  if(state.customItems.length){
-    cats.push({nome:'Outros itens', itens: state.customItems});
-  }
+  const cats = CATEGORIAS_BASE.map(c=>({nome:c.nome, itens:[...c.itens, ...state.customItems.filter(i=>i.categoria===c.nome)]}));
+  const outros = state.customItems.filter(i=>!CATEGORIAS_BASE.some(c=>c.nome===i.categoria));
+  if(outros.length) cats.push({nome:'Outros itens', itens: outros});
   return cats;
 }
 
@@ -80,15 +331,98 @@ function removerConvidado(id){
   });
   render();
 }
+
+function normalizar(s){
+  return String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+}
+
+function detectarCabecalho(linha){
+  const n = normalizar(linha).replace(/[:.\s]/g,'');
+  if(['adulto','adultos'].includes(n)) return 'adulto';
+  if(['adolescente','adolescentes'].includes(n)) return 'adolescente';
+  if(['crianca','criancas'].includes(n)) return 'crianca';
+  return null;
+}
+
+function parseListaColada(texto, categoriaPadrao){
+  const linhas = texto.split('\n');
+  let atual = categoriaPadrao;
+  const entradas = [];
+  linhas.forEach(raw=>{
+    let linha = raw.trim();
+    if(!linha) return;
+    const cab = detectarCabecalho(linha);
+    if(cab){ atual = cab; return; }
+    linha = linha.replace(/^\d+[\.\)]\s*/, '').trim();
+    if(!linha) return;
+    if(linha.includes(',')){
+      linha.split(',').forEach(parte=>{
+        const nomeParte = parte.trim();
+        if(nomeParte) entradas.push({nome:nomeParte, tipo:atual});
+      });
+    } else {
+      entradas.push({nome:linha, tipo:atual});
+    }
+  });
+  return entradas;
+}
+
+function processarListaColada(){
+  const entradas = parseListaColada(state.bulkText, state.bulkCategoria);
+  if(!entradas.length) return;
+
+  // detecta nomes repetidos (dentro do lote e contra a lista já existente)
+  const contagem = {};
+  entradas.forEach(e=>{
+    const k = normalizar(e.nome);
+    contagem[k] = (contagem[k]||0)+1;
+  });
+  state.convidados.forEach(c=>{
+    const k = normalizar(c.nome);
+    contagem[k] = (contagem[k]||0)+1;
+  });
+  const duplicados = Object.keys(contagem).filter(k=>contagem[k]>1);
+
+  if(duplicados.length){
+    state.pendingImport = { entries: entradas.map(e=>({...e})), duplicates: duplicados };
+  } else {
+    entradas.forEach((e,i)=> state.convidados.push({id:Date.now()+i, nome:e.nome, tipo:e.tipo}) );
+    state.bulkText=''; state.calculado=false;
+  }
+  render();
+}
+
+function setPendingNome(idx, valor){
+  state.pendingImport.entries[idx].nome = valor;
+}
+function setPendingTipo(idx, valor){
+  state.pendingImport.entries[idx].tipo = valor;
+}
+function confirmarImportacao(){
+  const entradas = state.pendingImport.entries.filter(e=>e.nome.trim());
+  entradas.forEach((e,i)=> state.convidados.push({id:Date.now()+i, nome:e.nome.trim(), tipo:e.tipo}) );
+  state.pendingImport = null;
+  state.bulkText=''; state.calculado=false;
+  render();
+}
+function cancelarImportacao(){
+  state.pendingImport = null;
+  render();
+}
 function calcular(){ state.calculado = true; render(); }
+
+function ajustarProporcao(delta){
+  state.proporcao = Math.max(0.1, Math.round((state.proporcao + delta)*10)/10);
+  render();
+}
 
 function adicionarItemCustom(){
   const f = state.customForm;
   const n = f.nome.trim();
   const qtd = Number(f.qtd);
   if(!n || !qtd || qtd<=0) return;
-  state.customItems.push({nome:n, unidade:f.unidade, necessario:qtd});
-  state.customForm = {nome:'', unidade:'kg', qtd:''};
+  state.customItems.push({nome:n, unidade:f.unidade, necessario:qtd, categoria:f.categoria});
+  state.customForm = {nome:'', unidade:'kg', qtd:'', categoria:f.categoria};
   render();
 }
 function removerItemCustom(nome){
@@ -104,8 +438,8 @@ function adicionarContribuicao(itemNome, restante){
   if(qtd<=0) return;
   const id = itemNome+'-'+Date.now();
   if(!state.contributions[itemNome]) state.contributions[itemNome]=[];
-  state.contributions[itemNome].push({id, guestId:Number(d.guestId), qtd});
-  state.draft[itemNome] = {guestId:'', qtd:''};
+  state.contributions[itemNome].push({id, guestId:Number(d.guestId), qtd, obs:(d.obs||'').trim()});
+  state.draft[itemNome] = {guestId:'', qtd:'', obs:''};
   render();
 }
 function removerContribuicao(itemNome, id){
@@ -114,7 +448,7 @@ function removerContribuicao(itemNome, id){
 }
 
 function setDraft(itemNome, field, value){
-  if(!state.draft[itemNome]) state.draft[itemNome] = {guestId:'', qtd:''};
+  if(!state.draft[itemNome]) state.draft[itemNome] = {guestId:'', qtd:'', obs:''};
   state.draft[itemNome][field] = value;
 }
 
@@ -125,15 +459,20 @@ function render(){
   const adultos = state.convidados.filter(c=>c.tipo==='adulto').length;
   const adolescentes = state.convidados.filter(c=>c.tipo==='adolescente').length;
   const criancas = state.convidados.filter(c=>c.tipo==='crianca').length;
-  const colaboradores = state.convidados.filter(c=>c.tipo!=='crianca');
+  const colaboradores = state.convidados.filter(c=>c.tipo!=='crianca')
+    .slice().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
 
   let itensCalc = null, resumo={completo:0,parcial:0,faltante:0};
   if(state.calculado){
     itensCalc = categoriasCompletas().map(cat=>({
       nome:cat.nome,
       itens: cat.itens.map(it=>{
-        const nec = calcNecessario(it, adultosEq, criancas);
-        const lista = state.contributions[it.nome] || [];
+        const nec = calcNecessario(it, adultosEq, criancas, state.proporcao);
+        const lista = (state.contributions[it.nome] || []).slice().sort((a,b)=>{
+          const ga = colaboradores.find(g=>g.id===a.guestId);
+          const gb = colaboradores.find(g=>g.id===b.guestId);
+          return (ga?ga.nome:'').localeCompare(gb?gb.nome:'', 'pt-BR');
+        });
         const atrib = lista.reduce((s,c)=>s+c.qtd,0);
         const st = statusDe(atrib, nec);
         resumo[st] = (resumo[st]||0)+1;
@@ -141,18 +480,19 @@ function render(){
       })
     }));
   }
+  window.__RELATORIO_CTX = {itensCalc, adultos, adolescentes, criancas};
 
   const guestChips = state.convidados.map(c=>`
     <span class="chip">${esc(c.nome)}
-      <span style="color:${c.tipo==='crianca'?'#8fa876':'#f2a93b'};font-size:11px;text-transform:uppercase;">${TIPOS[c.tipo].label}</span>
+      <span style="color:${c.tipo==='crianca'?'#8fa876':'#f2a93b'};font-size:0.6875rem;text-transform:uppercase;">${TIPOS[c.tipo].label}</span>
       <button class="no-print" onclick="removerConvidado(${c.id})">✕</button>
     </span>`).join('');
 
   const dashHTML = itensCalc ? `
     <section class="card">
       <div class="sec-title" style="justify-content:space-between;display:flex;">
-        <span class="disp">DASHBOARD</span>
-        <span style="font-size:12px;color:var(--muted);display:flex;gap:10px;">
+        <span class="disp">DASHBOARD <span style="font-size:0.75rem;color:var(--flame);">· ${Math.round(state.proporcao*100)}% da porção padrão</span></span>
+        <span style="font-size:0.75rem;color:var(--muted);display:flex;gap:10px;">
           <span style="color:#8fa876">● ${resumo.completo} completos</span>
           <span style="color:#f2a93b">● ${resumo.parcial} parciais</span>
           <span style="color:#c9594a">● ${resumo.faltante} faltando</span>
@@ -162,10 +502,13 @@ function render(){
         ${itensCalc.flatMap(c=>c.itens).map(it=>{
           const s = STATUS[it.status];
           const pct = it.necessario>0 ? Math.min(100,(it.atribuido/it.necessario)*100) : 0;
-          return `<div class="dash-item">
-            <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:600;">${esc(it.nome)}</div>
+          const ratioTxt = it.isCustom ? 'manual'
+            : `${fmt(it.porAdulto*state.proporcao,it.unidade)}/adulto · ${fmt(it.porCrianca*state.proporcao,it.unidade)}/criança`;
+          return `<div class="dash-item status-${it.status}">
+            <div style="display:flex;justify-content:space-between;font-size:0.75rem;font-weight:600;">${esc(it.nome)}</div>
             <div class="bar"><div style="width:${pct}%;background:${s.color}"></div></div>
-            <div style="font-size:11px;color:var(--muted)">${fmt(it.atribuido,it.unidade)} / ${fmt(it.necessario,it.unidade)} ${it.unidade}</div>
+            <div style="font-size:0.6875rem;color:var(--muted)">${fmt(it.atribuido,it.unidade)} / ${fmt(it.necessario,it.unidade)} ${it.unidade}</div>
+            <div style="font-size:0.625rem;color:#7a6d60;margin-top:2px;">${ratioTxt}</div>
           </div>`;
         }).join('')}
       </div>
@@ -176,23 +519,20 @@ function render(){
     <section class="card" style="margin-top:0;">
       ${cat.itens.map(it=>{
         const s = STATUS[it.status];
-        const d = state.draft[it.nome] || {guestId:'', qtd:''};
+        const d = state.draft[it.nome] || {guestId:'', qtd:'', obs:''};
         const step = (it.unidade==='un'||it.unidade==='latas') ? 1 : 0.1;
-        return `<div class="item-row" style="border-left:3px solid ${s.color};padding-left:10px;">
+        return `<div class="item-row status-${it.status}" style="border-left:3px solid ${s.color};padding-left:10px;">
           <div class="item-head">
             <div>
-              <div style="font-weight:600;font-size:14px;">${esc(it.nome)} ${it.isCustom?`<button class="no-print btn-ghost" style="padding:2px 6px;font-size:10px;margin-left:6px;" onclick="removerItemCustom('${esc(it.nome)}')">remover</button>`:''}</div>
-              <div style="font-size:12px;color:var(--muted);">${fmt(it.atribuido,it.unidade)} de ${fmt(it.necessario,it.unidade)} ${it.unidade}</div>
+              <div style="font-weight:600;font-size:0.875rem;">${esc(it.nome)} ${it.isCustom?`<button class="no-print btn-ghost" style="padding:2px 6px;font-size:0.625rem;margin-left:6px;" onclick="removerItemCustom('${esc(it.nome)}')">remover</button>`:''}</div>
+              <div style="font-size:0.75rem;color:var(--muted);">${fmt(it.atribuido,it.unidade)} de ${fmt(it.necessario,it.unidade)} ${it.unidade}</div>
             </div>
             <span class="status-tag" style="color:${s.color}">${it.status==='parcial' ? 'Faltam '+fmt(it.restante,it.unidade)+' '+it.unidade : s.label}</span>
           </div>
           ${it.lista.length? `<div class="no-print" style="margin-top:8px;">${it.lista.map(c=>{
             const g = colaboradores.find(x=>x.id===c.guestId);
-            return `<span class="chip">${esc(g?g.nome:'?')} <span style="color:#8fa876">${fmt(c.qtd,it.unidade)} ${it.unidade}</span> <button onclick="removerContribuicao('${esc(it.nome)}','${c.id}')">✕</button></span>`;
+            return `<span class="chip">${esc(g?g.nome:'?')} <span style="color:#8fa876">${fmt(c.qtd,it.unidade)} ${it.unidade}</span>${c.obs?` <span style="color:var(--muted);font-style:italic;">"${esc(c.obs)}"</span>`:''} <button onclick="removerContribuicao('${esc(it.nome)}','${c.id}')">✕</button></span>`;
           }).join('')}</div>` : ''}
-          <div class="print-only" style="font-size:12px;color:#444;margin-top:4px;">
-            ${it.lista.length ? it.lista.map(c=>{ const g=colaboradores.find(x=>x.id===c.guestId); return (g?g.nome:'?')+': '+fmt(c.qtd,it.unidade)+' '+it.unidade; }).join(' · ') : '—'}
-          </div>
           ${it.restante>0 ? `<div class="contrib-form no-print">
             <select onchange="setDraft('${esc(it.nome)}','guestId',this.value)">
               <option value="">Quem traz?</option>
@@ -200,6 +540,8 @@ function render(){
             </select>
             <input type="number" min="0" max="${it.restante}" step="${step}" value="${d.qtd}" placeholder="até ${fmt(it.restante,it.unidade)}"
               onchange="setDraft('${esc(it.nome)}','qtd',this.value)">
+            <input type="text" placeholder="obs (ex: picanha)" style="width:110px;" value="${esc(d.obs||'')}"
+              oninput="setDraft('${esc(it.nome)}','obs',this.value)">
             <button class="btn-primary" onclick="adicionarContribuicao('${esc(it.nome)}', ${it.restante})">+</button>
           </div>` : ''}
         </div>`;
@@ -210,8 +552,11 @@ function render(){
   const addItemHTML = itensCalc ? `
     <section class="card no-print">
       <div class="sec-title disp">ACRESCENTAR ITEM</div>
-      <p style="font-size:13px;color:var(--muted);margin-top:-6px;">Ex: vinho, salada — algo que não está na lista padrão. Você define a quantidade total necessária.</p>
+      <p style="font-size:0.8125rem;color:var(--muted);margin-top:-6px;">Ex: vinho, salada, ou "Outros" dentro de Carnes (costela, maminha...). Você define a quantidade total necessária.</p>
       <div class="row">
+        <select onchange="state.customForm.categoria=this.value">
+          ${['Carnes','Acompanhamentos','Bebidas','Suprimentos','Outros'].map(c=>`<option value="${c}" ${state.customForm.categoria===c?'selected':''}>${c}</option>`).join('')}
+        </select>
         <input type="text" placeholder="Nome do item" value="${esc(state.customForm.nome)}" oninput="state.customForm.nome=this.value">
         <select onchange="state.customForm.unidade=this.value">
           ${['kg','L','un','latas'].map(u=>`<option value="${u}" ${state.customForm.unidade===u?'selected':''}>${u}</option>`).join('')}
@@ -222,16 +567,52 @@ function render(){
     </section>` : '';
 
   const printBtn = itensCalc ? `
-    <button class="btn-ghost no-print" style="margin-top:20px;width:100%;padding:12px;" onclick="window.print()">🖨 Imprimir / Exportar PDF</button>
+    <div class="no-print" style="margin-top:20px;display:flex;flex-wrap:wrap;gap:8px;">
+      <button class="btn-ghost" style="flex:1 1 auto;padding:12px;" onclick="imprimir('tudo')">🖨 Imprimir tudo</button>
+      <button class="btn-ghost" style="flex:1 1 auto;padding:12px;" onclick="imprimir('completos')">✅ Só completos</button>
+      <button class="btn-ghost" style="flex:1 1 auto;padding:12px;" onclick="imprimir('faltando')">🕓 Só faltando</button>
+      <button class="btn-ghost" style="flex:1 1 auto;padding:12px;" onclick="imprimir('naocolab')">🙅 Quem não trouxe</button>
+    </div>
   ` : '';
 
   document.getElementById('app').innerHTML = `
     <div class="hero">
-      <div class="eyebrow disp">🔥 OFFLINE · CHURRASCO COLETIVO</div>
-      <h1 class="disp">QUEM VEM, TRAZ.</h1>
-      <p>Liste os convidados, feche a lista e divida cada item entre quem quiser colaborar. Funciona sem internet.</p>
+      <div class="hero-inner">
+        <div class="eyebrow disp">🔥 OFFLINE · CHURRASCO COLETIVO</div>
+        <h1 class="disp">QUEM VEM, TRAZ.</h1>
+        <p>Liste os convidados, feche a lista e divida cada item entre quem quiser colaborar. Funciona sem internet.</p>
+        <button class="settings-toggle no-print ${state.settingsOpen?'open':''}" onclick="toggleSettings()">
+          🎨 Tema e fonte <span class="chev">▾</span>
+        </button>
+        <div class="settings-bar no-print ${state.settingsOpen?'open':''}">
+          <div class="settings-group">
+            <span class="settings-label">Tema</span>
+            <button class="swatch swatch-brasa ${state.tema==='brasa'?'active':''}" title="Brasa" onclick="setTema('brasa')"></button>
+            <button class="swatch swatch-oliva ${state.tema==='oliva'?'active':''}" title="Oliva" onclick="setTema('oliva')"></button>
+            <button class="swatch swatch-noite ${state.tema==='noite'?'active':''}" title="Noite" onclick="setTema('noite')"></button>
+          </div>
+          <div class="settings-group">
+            <span class="settings-label">Fonte</span>
+            <div class="font-ctrl">
+              <button class="font-btn" onclick="ajustarFonte(-1)" title="Diminuir fonte">A−</button>
+              <span class="font-pct">${Math.round(state.fontScale*100)}%</span>
+              <button class="font-btn" onclick="ajustarFonte(1)" title="Aumentar fonte">A+</button>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
     <div class="wrap">
+      ${state.savedAt ? `
+      <div class="save-status no-print">
+        <span>💾 Rascunho salvo neste aparelho ${tempoRelativo(state.savedAt)} · ${expiraEm(state.savedAt)}</span>
+        <button class="link-btn" onclick="recomecar()">Começar do zero</button>
+      </div>` : ''}
+      <div class="no-print" style="display:flex;flex-wrap:wrap;gap:8px;margin:${state.savedAt?'-6px 0 14px':'0 0 14px'};">
+        <button class="btn-ghost" style="flex:1 1 auto;padding:8px;font-size:0.75rem;" onclick="baixarBackup()" ${state.convidados.length===0?'disabled':''}>⬇️ Baixar backup</button>
+        <button class="btn-ghost" style="flex:1 1 auto;padding:8px;font-size:0.75rem;" onclick="abrirRestaurarBackup()">⬆️ Restaurar backup</button>
+        <input type="file" id="input-backup" accept="application/json" style="display:none;" onchange="restaurarBackup(this)">
+      </div>
       <section class="card no-print">
         <div class="sec-title disp">👥 CONVIDADOS</div>
         <div class="row">
@@ -248,20 +629,71 @@ function render(){
           <span><b>${adolescentes}</b> adolescentes</span>
           <span><b>${criancas}</b> crianças</span>
           <span style="opacity:.7;">(${adultosEq} contam como adulto p/ porções)</span>
+          <span><b>${state.convidados.length}</b> no total</span>
+        </div>
+        <div class="row no-print" style="align-items:center;margin-top:12px;">
+          <span style="font-size:0.8125rem;color:var(--muted);">Ajustar porção:</span>
+          <button class="btn-ghost" onclick="ajustarProporcao(-0.1)">−10%</button>
+          <span style="font-weight:700;min-width:44px;text-align:center;">${Math.round(state.proporcao*100)}%</span>
+          <button class="btn-ghost" onclick="ajustarProporcao(0.1)">+10%</button>
         </div>
         <button class="btn-flame" ${state.convidados.length===0?'disabled':''} onclick="calcular()">Fechar lista e calcular</button>
       </section>
 
-      <div class="print-only" style="margin-top:16px;font-size:13px;">
-        <b>${adultos} adultos · ${adolescentes} adolescentes · ${criancas} crianças</b>
-      </div>
+      <section class="card no-print">
+        <div class="sec-title disp">📋 ADICIONAR VÁRIOS DE UMA VEZ</div>
+        <p style="font-size:0.8125rem;color:var(--muted);margin-top:-6px;">
+          Cole uma lista numerada com seções "Adultos / Adolescentes / Crianças", ou uma lista simples separada por vírgula.
+        </p>
+        <textarea rows="6" placeholder="Cole aqui a lista..." style="width:100%;background:var(--bg);border:1px solid rgba(245,237,228,.15);border-radius:8px;color:var(--text);padding:10px;font-size:0.8125rem;"
+          oninput="state.bulkText=this.value">${esc(state.bulkText)}</textarea>
+        <div class="row" style="margin-top:8px;">
+          <span style="font-size:0.8125rem;color:var(--muted);align-self:center;">Categoria padrão (se não houver seção no texto):</span>
+          <select onchange="state.bulkCategoria=this.value">
+            ${Object.entries(TIPOS).map(([k,v])=>`<option value="${k}" ${state.bulkCategoria===k?'selected':''}>${v.label}</option>`).join('')}
+          </select>
+          <button class="btn-primary" onclick="processarListaColada()">Processar lista</button>
+        </div>
+
+        ${state.pendingImport ? `
+          <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--line);">
+            <p style="font-size:0.8125rem;color:#f2a93b;margin:0 0 8px;">⚠ Nomes repetidos encontrados — edite para acrescentar sobrenome antes de confirmar:</p>
+            ${state.pendingImport.entries.map((e,i)=>{
+              const isDup = state.pendingImport.duplicates.includes(normalizar(e.nome));
+              return `<div class="row" style="margin-bottom:6px;align-items:center;">
+                <input type="text" value="${esc(e.nome)}" oninput="setPendingNome(${i},this.value)"
+                  style="flex:1 1 160px;${isDup?'border-color:#f2a93b;':''}">
+                <select onchange="setPendingTipo(${i},this.value)">
+                  ${Object.entries(TIPOS).map(([k,v])=>`<option value="${k}" ${e.tipo===k?'selected':''}>${v.label}</option>`).join('')}
+                </select>
+                ${isDup?'<span style="font-size:0.6875rem;color:#f2a93b;">repetido</span>':''}
+              </div>`;
+            }).join('')}
+            <div class="row" style="margin-top:8px;">
+              <button class="btn-primary" onclick="confirmarImportacao()">Confirmar e adicionar</button>
+              <button class="btn-ghost" onclick="cancelarImportacao()">Cancelar</button>
+            </div>
+          </div>
+        ` : ''}
+      </section>
 
       ${dashHTML}
       ${addItemHTML}
       ${listaHTML}
       ${printBtn}
+
+      <div style="margin-top:32px;padding-top:16px;border-top:1px solid var(--line);text-align:center;font-size:0.75rem;color:var(--muted);">
+        Organizado por <b style="color:var(--text);">${esc(ORGANIZADOR.nome)}</b> · ${esc(ORGANIZADOR.telefone)}
+        <div style="margin-top:4px;color:#7a6d60;">Churrasco Coletivo · ${APP_VERSION}</div>
+      </div>
     </div>
   `;
+  persistir();
 }
 
+aplicarTema();
+aplicarFonte();
+restaurarEstado();
 render();
+window.addEventListener('beforeunload', persistir);
+document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='hidden') persistir(); });
