@@ -1,0 +1,377 @@
+// ===================== PORTAL (login, aprovação, painel) =====================
+// Só entra em ação quando NÃO há "?evento=" na URL — quem abre um link de
+// evento direto continua indo direto pro app.js, sem passar por aqui.
+
+let portalState = {
+  carregando: true,
+  usuario: null,          // {uid, email, nome}
+  ehAdmin: false,
+  perfil: null,           // conteúdo de /usuarios/{uid}
+  modoAuth: 'entrar',     // 'entrar' | 'criarConta'
+  formEmail: '', formSenha: '', formNome: '', erroAuth: '',
+  usuariosPendentes: [],
+  meusEventosLista: [],
+  todosEventosAdmin: [],
+  novoEventoNome: '', novoEventoData: '',
+  mensagem: ''
+};
+
+function escPortal(s){
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function iniciarPortal(){
+  if(lerParamsURL().evento) return; // quem tem link de evento não passa pelo portal
+  if(typeof firebase === 'undefined' || typeof db === 'undefined'){
+    document.getElementById('app').innerHTML = '<div class="wrap"><p style="padding:60px 0;text-align:center;color:var(--muted)">Firebase não carregado — confira sua conexão.</p></div>';
+    return;
+  }
+
+  firebase.auth().onAuthStateChanged(user=>{
+    if(!user || user.isAnonymous){
+      portalState.carregando = false;
+      portalState.usuario = null;
+      renderPortal();
+      return;
+    }
+
+    portalState.usuario = { uid:user.uid, email:user.email, nome: user.displayName || (user.email||'').split('@')[0] };
+    portalState.ehAdmin = user.email === ORGANIZADOR_EMAIL;
+
+    if(portalState.ehAdmin){
+      portalState.carregando = false;
+      escutarPainelAdmin();
+      renderPortal();
+    } else {
+      garantirPerfilUsuario(user).then(()=>{
+        escutarMeuPerfil(user.uid);
+        escutarMeusEventos(user.uid);
+      });
+    }
+  });
+}
+
+function garantirPerfilUsuario(user){
+  const ref = db.ref('usuarios/' + user.uid);
+  return ref.once('value').then(snap=>{
+    if(!snap.exists()){
+      return ref.update({
+        email: user.email,
+        nome: user.displayName || (user.email||'').split('@')[0],
+        criadoEm: Date.now()
+      });
+    }
+  });
+}
+
+function escutarMeuPerfil(uid){
+  db.ref('usuarios/' + uid).on('value', snap=>{
+    portalState.perfil = snap.val() || {};
+    portalState.carregando = false;
+    renderPortal();
+  });
+}
+
+function escutarMeusEventos(uid){
+  db.ref('meusEventos/' + uid).on('value', snap=>{
+    const dados = snap.val() || {};
+    const lista = Object.entries(dados).map(([id, v]) => ({ id, ...v }));
+    limparEventosVencidosDaLista(lista, uid);
+    portalState.meusEventosLista = lista;
+    renderPortal();
+  });
+}
+
+function escutarPainelAdmin(){
+  db.ref('usuarios').on('value', snap=>{
+    const dados = snap.val() || {};
+    portalState.usuariosPendentes = Object.entries(dados)
+      .map(([uid, v]) => ({ uid, ...v }))
+      .filter(u => !u.aprovado && !u.recusado);
+    renderPortal();
+  });
+  db.ref('todosEventos').on('value', snap=>{
+    const dados = snap.val() || {};
+    const lista = Object.entries(dados).map(([id, v]) => ({ id, ...v }));
+    limparEventosVencidosDaLista(lista, null);
+    portalState.todosEventosAdmin = lista;
+    renderPortal();
+  });
+}
+
+// ---- limpeza "preguiçosa" de eventos vencidos (1 dia após a data do evento) ----
+// Sem Cloud Functions (que exigiriam plano pago) não dá pra ter um cron de verdade;
+// então checamos sempre que o dono ou o admin abrem a lista de eventos.
+function limparEventosVencidosDaLista(lista, uidForcado){
+  const AGORA = Date.now();
+  const UM_DIA = 24 * 60 * 60 * 1000;
+  lista.forEach(ev=>{
+    if(!ev.dataEvento) return;
+    const vencimento = new Date(ev.dataEvento + 'T00:00:00').getTime() + UM_DIA;
+    if(AGORA > vencimento){
+      excluirEventoPortal(ev.id, ev.donoUid || uidForcado);
+    }
+  });
+}
+
+function excluirEventoPortal(eventoId, donoUid){
+  const updates = {};
+  updates['eventos/' + eventoId] = null;
+  updates['todosEventos/' + eventoId] = null;
+  if(donoUid) updates['meusEventos/' + donoUid + '/' + eventoId] = null;
+  db.ref().update(updates).catch(err => console.warn('Falha ao excluir evento vencido', err));
+}
+
+// ---- autenticação ----
+function loginGoogle(){
+  portalState.erroAuth = '';
+  const provider = new firebase.auth.GoogleAuthProvider();
+  firebase.auth().signInWithPopup(provider).catch(err=>{
+    portalState.erroAuth = traduzErroAuth(err);
+    renderPortal();
+  });
+}
+function entrarComEmailSenha(){
+  portalState.erroAuth = '';
+  firebase.auth().signInWithEmailAndPassword(portalState.formEmail, portalState.formSenha).catch(err=>{
+    portalState.erroAuth = traduzErroAuth(err);
+    renderPortal();
+  });
+}
+function criarContaEmailSenha(){
+  portalState.erroAuth = '';
+  if(!portalState.formNome.trim()){ portalState.erroAuth = 'Digite seu nome.'; renderPortal(); return; }
+  firebase.auth().createUserWithEmailAndPassword(portalState.formEmail, portalState.formSenha).then(cred=>{
+    return cred.user.updateProfile({ displayName: portalState.formNome.trim() });
+  }).then(()=>{
+    notificarAdminPorEmail();
+  }).catch(err=>{
+    portalState.erroAuth = traduzErroAuth(err);
+    renderPortal();
+  });
+}
+function recuperarSenha(){
+  if(!portalState.formEmail){ portalState.erroAuth = 'Digite seu e-mail acima primeiro.'; renderPortal(); return; }
+  firebase.auth().sendPasswordResetEmail(portalState.formEmail).then(()=>{
+    alert('Enviamos um link pra redefinir a senha no e-mail informado.');
+  }).catch(err=>{ portalState.erroAuth = traduzErroAuth(err); renderPortal(); });
+}
+function logoutPortal(){
+  firebase.auth().signOut().then(()=>{
+    portalState.usuario = null;
+    portalState.perfil = null;
+    portalState.ehAdmin = false;
+    portalState.carregando = false;
+    renderPortal();
+  });
+}
+function traduzErroAuth(err){
+  const map = {
+    'auth/invalid-email': 'E-mail inválido.',
+    'auth/user-not-found': 'Não existe conta com esse e-mail.',
+    'auth/wrong-password': 'Senha incorreta.',
+    'auth/invalid-credential': 'E-mail ou senha incorretos.',
+    'auth/email-already-in-use': 'Já existe conta com esse e-mail — tente entrar.',
+    'auth/weak-password': 'Senha muito curta (mínimo 6 caracteres).',
+    'auth/popup-closed-by-user': 'Login cancelado.'
+  };
+  return map[err.code] || ('Erro: ' + err.message);
+}
+
+function notificarAdminPorEmail(){
+  const email = portalState.formEmail || (firebase.auth().currentUser && firebase.auth().currentUser.email) || '';
+  const nome = portalState.formNome || (firebase.auth().currentUser && firebase.auth().currentUser.displayName) || '';
+  const assunto = encodeURIComponent('Solicitação de acesso — Churrasco Coletivo');
+  const corpo = encodeURIComponent(`Olá! Quero acesso pra criar eventos no Churrasco Coletivo.\n\nMeu nome: ${nome}\nMeu e-mail de login: ${email}\n\nPode aprovar meu acesso?`);
+  window.open(`mailto:${ORGANIZADOR_EMAIL}?subject=${assunto}&body=${corpo}`, '_blank');
+}
+
+// ---- ações do administrador ----
+function aprovarUsuario(uid){ db.ref('usuarios/' + uid + '/aprovado').set(true); }
+function recusarUsuario(uid){ db.ref('usuarios/' + uid + '/recusado').set(true); }
+
+// ---- eventos (usuário aprovado ou admin) ----
+function criarEventoNovo(){
+  const nome = (portalState.novoEventoNome || '').trim();
+  const data = portalState.novoEventoData;
+  if(!nome){ portalState.mensagem = 'Dê um nome pro evento (ex: Churrasco do Ano Novo).'; renderPortal(); return; }
+  if(!data){ portalState.mensagem = 'Escolha a data em que o evento vai acontecer.'; renderPortal(); return; }
+  const user = firebase.auth().currentUser;
+  const id = gerarIdEvento();
+  const meta = { donoUid: user.uid, donoEmail: user.email, nomeEvento: nome, dataEvento: data, criadoEm: Date.now() };
+  const updates = {};
+  updates['eventos/' + id + '/meta'] = meta;
+  updates['meusEventos/' + user.uid + '/' + id] = { nomeEvento: nome, dataEvento: data, criadoEm: meta.criadoEm };
+  updates['todosEventos/' + id] = meta;
+  db.ref().update(updates).then(()=>{
+    location.href = location.pathname + '?evento=' + id;
+  }).catch(err=>{
+    portalState.mensagem = 'Não foi possível criar: ' + err.message;
+    renderPortal();
+  });
+}
+function abrirEvento(id){ location.href = location.pathname + '?evento=' + id; }
+function copiarLinkPortal(id, somenteVer){
+  const url = location.origin + location.pathname + '?evento=' + id + (somenteVer ? '&ver=1' : '');
+  navigator.clipboard.writeText(url).then(()=> alert('Link copiado!')).catch(()=> prompt('Copie:', url));
+}
+function excluirMeuEvento(id){
+  if(!confirm('Excluir este evento agora? Não dá pra desfazer.')) return;
+  excluirEventoPortal(id, firebase.auth().currentUser.uid);
+}
+function excluirEventoAdminPortal(id, donoUid){
+  if(!confirm('Excluir este evento agora (como admin)? Não dá pra desfazer.')) return;
+  excluirEventoPortal(id, donoUid);
+}
+
+// ---- telas ----
+function renderPortal(){
+  const app = document.getElementById('app');
+  if(portalState.carregando){
+    app.innerHTML = '<div class="wrap"><p style="padding:60px 0;text-align:center;color:var(--muted)">Carregando…</p></div>';
+    return;
+  }
+  if(!portalState.usuario){ app.innerHTML = telaLogin(); return; }
+  if(portalState.ehAdmin){ app.innerHTML = telaAdmin(); return; }
+  if(!portalState.perfil || !portalState.perfil.aprovado){ app.innerHTML = telaAguardando(); return; }
+  app.innerHTML = telaDashboard();
+}
+
+function telaLogin(){
+  return `
+    <div class="hero"><div class="hero-inner">
+      <div class="eyebrow disp">🔥 CHURRASCO COLETIVO</div>
+      <h1 class="disp">${portalState.modoAuth === 'criarConta' ? 'Criar conta' : 'Entrar'}</h1>
+      <p>Organize um churrasco em grupo, com convidados colaborando em tempo real.</p>
+    </div></div>
+    <div class="wrap">
+      <section class="card">
+        <button class="btn-flame" style="background:#fff;color:#333;" onclick="loginGoogle()">🔵 Entrar com Google</button>
+        <div style="text-align:center;color:var(--muted);font-size:0.75rem;margin:14px 0;">ou com e-mail e senha</div>
+        ${portalState.modoAuth === 'criarConta' ? `
+          <input type="text" placeholder="Seu nome" value="${escPortal(portalState.formNome)}" style="width:100%;margin-bottom:8px;" oninput="portalState.formNome=this.value">
+        ` : ''}
+        <input type="email" placeholder="seuemail@exemplo.com" value="${escPortal(portalState.formEmail)}" style="width:100%;margin-bottom:8px;" oninput="portalState.formEmail=this.value">
+        <input type="password" placeholder="Senha" value="${escPortal(portalState.formSenha)}" style="width:100%;margin-bottom:8px;" oninput="portalState.formSenha=this.value">
+        ${portalState.erroAuth ? `<p style="color:var(--bad);font-size:0.8125rem;">${escPortal(portalState.erroAuth)}</p>` : ''}
+        ${portalState.modoAuth === 'criarConta' ? `
+          <button class="btn-primary" style="width:100%;" onclick="criarContaEmailSenha()">Criar conta e pedir acesso</button>
+          <p style="font-size:0.8125rem;margin-top:10px;">Já tem conta? <button class="link-btn" onclick="portalState.modoAuth='entrar';renderPortal()">Entrar</button></p>
+        ` : `
+          <button class="btn-primary" style="width:100%;" onclick="entrarComEmailSenha()">Entrar</button>
+          <p style="font-size:0.8125rem;margin-top:10px;">
+            <button class="link-btn" onclick="recuperarSenha()">Esqueci a senha</button> ·
+            <button class="link-btn" onclick="portalState.modoAuth='criarConta';renderPortal()">Criar conta nova</button>
+          </p>
+        `}
+      </section>
+      <p style="text-align:center;font-size:0.75rem;color:#7a6d60;">Recebeu um link de evento? Abra ele direto — não precisa entrar por aqui.</p>
+    </div>
+  `;
+}
+
+function telaAguardando(){
+  return `
+    <div class="hero"><div class="hero-inner">
+      <div class="eyebrow disp">🔥 CHURRASCO COLETIVO</div>
+      <h1 class="disp">Aguardando aprovação</h1>
+    </div></div>
+    <div class="wrap">
+      <section class="card">
+        ${portalState.perfil && portalState.perfil.recusado ? `
+          <p>Seu acesso não foi aprovado. Fale com ${escPortal(ORGANIZADOR.nome)} se achar que foi engano.</p>
+        ` : `
+          <p>Sua conta (<b>${escPortal(portalState.usuario.email)}</b>) foi criada, mas só quem organiza pode liberar a criação de eventos.</p>
+          <button class="btn-flame" onclick="notificarAdminPorEmail()">📧 Avisar o organizador por e-mail</button>
+          <p style="font-size:0.8125rem;color:var(--muted);margin-top:10px;">Assim que for aprovado(a), esta página libera sozinha — pode deixar aberta ou voltar depois.</p>
+        `}
+        <button class="btn-ghost" style="width:100%;margin-top:14px;" onclick="logoutPortal()">Sair</button>
+      </section>
+    </div>
+  `;
+}
+
+function telaDashboard(){
+  const eventos = portalState.meusEventosLista.slice().sort((a,b)=> (a.dataEvento||'').localeCompare(b.dataEvento||''));
+  return `
+    <div class="hero"><div class="hero-inner">
+      <div class="eyebrow disp">🔥 CHURRASCO COLETIVO</div>
+      <h1 class="disp">Olá, ${escPortal(portalState.usuario.nome)}</h1>
+      <p>Seus eventos ficam guardados aqui — cada um some sozinho 1 dia depois da data marcada.</p>
+    </div></div>
+    <div class="wrap">
+      <section class="card">
+        <div class="sec-title disp">🆕 CRIAR EVENTO</div>
+        <input type="text" placeholder="Nome do evento (ex: Churrasco de aniversário)" value="${escPortal(portalState.novoEventoNome)}" style="width:100%;margin-bottom:8px;" oninput="portalState.novoEventoNome=this.value">
+        <input type="date" value="${escPortal(portalState.novoEventoData)}" style="width:100%;margin-bottom:8px;" oninput="portalState.novoEventoData=this.value">
+        ${portalState.mensagem ? `<p style="color:var(--bad);font-size:0.8125rem;">${escPortal(portalState.mensagem)}</p>` : ''}
+        <button class="btn-flame" onclick="criarEventoNovo()">Criar evento</button>
+      </section>
+
+      <section class="card">
+        <div class="sec-title disp">📋 MEUS EVENTOS</div>
+        ${eventos.length === 0 ? `<p style="color:var(--muted);font-size:0.875rem;">Nenhum evento ainda.</p>` : eventos.map(ev => `
+          <div class="item-row">
+            <div class="item-head">
+              <div>
+                <div style="font-weight:700;">${escPortal(ev.nomeEvento)}</div>
+                <div style="font-size:0.8125rem;color:var(--muted);">📅 ${escPortal(ev.dataEvento)} · some no dia seguinte</div>
+              </div>
+            </div>
+            <div class="row" style="margin-top:8px;">
+              <button class="btn-primary" onclick="abrirEvento('${ev.id}')">Abrir / editar</button>
+              <button class="btn-ghost" onclick="copiarLinkPortal('${ev.id}', false)">Copiar link colaborar</button>
+              <button class="btn-ghost" onclick="copiarLinkPortal('${ev.id}', true)">Copiar link visualizar</button>
+              <button class="btn-ghost" style="color:var(--bad);" onclick="excluirMeuEvento('${ev.id}')">Excluir agora</button>
+            </div>
+          </div>
+        `).join('')}
+      </section>
+      <button class="btn-ghost" style="width:100%;" onclick="logoutPortal()">Sair</button>
+    </div>
+  `;
+}
+
+function telaAdmin(){
+  const pendentes = portalState.usuariosPendentes;
+  const eventos = portalState.todosEventosAdmin.slice().sort((a,b)=> (a.dataEvento||'').localeCompare(b.dataEvento||''));
+  return `
+    <div class="hero"><div class="hero-inner">
+      <div class="eyebrow disp">🔥 CHURRASCO COLETIVO · 👑 ADMIN</div>
+      <h1 class="disp">Painel do organizador</h1>
+    </div></div>
+    <div class="wrap">
+      <section class="card">
+        <div class="sec-title disp">⏳ PEDIDOS DE ACESSO</div>
+        ${pendentes.length === 0 ? `<p style="color:var(--muted);font-size:0.875rem;">Nenhum pedido pendente.</p>` : pendentes.map(u => `
+          <div class="item-row">
+            <div><b>${escPortal(u.nome || '(sem nome)')}</b><br><span style="color:var(--muted);font-size:0.8125rem;">${escPortal(u.email)}</span></div>
+            <div class="row" style="margin-top:8px;">
+              <button class="btn-primary" onclick="aprovarUsuario('${u.uid}')">✅ Aprovar</button>
+              <button class="btn-ghost" style="color:var(--bad);" onclick="recusarUsuario('${u.uid}')">Recusar</button>
+            </div>
+          </div>
+        `).join('')}
+      </section>
+
+      <section class="card">
+        <div class="sec-title disp">📋 TODOS OS EVENTOS</div>
+        ${eventos.length === 0 ? `<p style="color:var(--muted);font-size:0.875rem;">Nenhum evento criado ainda.</p>` : eventos.map(ev => `
+          <div class="item-row">
+            <div>
+              <div style="font-weight:700;">${escPortal(ev.nomeEvento)}</div>
+              <div style="font-size:0.8125rem;color:var(--muted);">${escPortal(ev.donoEmail)} · 📅 ${escPortal(ev.dataEvento)}</div>
+            </div>
+            <div class="row" style="margin-top:8px;">
+              <button class="btn-primary" onclick="abrirEvento('${ev.id}')">Abrir</button>
+              <button class="btn-ghost" style="color:var(--bad);" onclick="excluirEventoAdminPortal('${ev.id}','${ev.donoUid}')">Excluir agora</button>
+            </div>
+          </div>
+        `).join('')}
+      </section>
+      <button class="btn-ghost" style="width:100%;" onclick="logoutPortal()">Sair</button>
+    </div>
+  `;
+}
+
+iniciarPortal();

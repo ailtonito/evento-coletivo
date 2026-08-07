@@ -1,18 +1,46 @@
 {
   "rules": {
-    "eventos": {
-      "$eventoId": {
-        ".read": "auth != null",
 
-        "meta": {
-          ".write": "auth != null && ( (!data.exists() && auth.token.email == 'ailtonito@gmail.com') || (data.exists() && data.child('organizadorUid').val() == auth.uid) )"
-        },
+    "usuarios": {
+      ".read": "auth != null && auth.token.email == 'ailtonito@gmail.com'",
+      "$uid": {
+        ".read": "auth != null && auth.uid == $uid",
+        "email":    { ".write": "auth != null && auth.uid == $uid" },
+        "nome":     { ".write": "auth != null && auth.uid == $uid" },
+        "criadoEm": { ".write": "auth != null && auth.uid == $uid && !data.exists()" },
+        "aprovado": { ".write": "auth != null && auth.token.email == 'ailtonito@gmail.com'" },
+        "recusado": { ".write": "auth != null && auth.token.email == 'ailtonito@gmail.com'" }
+      }
+    },
 
-        "dados": {
-          ".write": "auth != null && root.child('eventos').child($eventoId).child('meta').exists()"
+    "meusEventos": {
+      "$uid": {
+        ".read": "auth != null && (auth.uid == $uid || auth.token.email == 'ailtonito@gmail.com')",
+        "$eventoId": {
+          ".write": "auth != null && auth.uid == $uid"
         }
       }
     },
+
+    "todosEventos": {
+      ".read": "auth != null && auth.token.email == 'ailtonito@gmail.com'",
+      "$eventoId": {
+        ".write": "auth != null && ( (!data.exists() && newData.child('donoUid').val() == auth.uid) || (data.exists() && (data.child('donoUid').val() == auth.uid || auth.token.email == 'ailtonito@gmail.com')) )"
+      }
+    },
+
+    "eventos": {
+      "$eventoId": {
+        ".read": "auth != null",
+        "meta": {
+          ".write": "auth != null && ( (!data.exists() && (root.child('usuarios').child(auth.uid).child('aprovado').val() == true || auth.token.email == 'ailtonito@gmail.com')) || (data.exists() && (data.child('donoUid').val() == auth.uid || auth.token.email == 'ailtonito@gmail.com')) )"
+        },
+        "dados": {
+          ".write": "auth != null"
+        }
+      }
+    },
+
     ".read": false,
     ".write": false
   }
