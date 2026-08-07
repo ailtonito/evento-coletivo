@@ -3,7 +3,14 @@
     "eventos": {
       "$eventoId": {
         ".read": "auth != null",
-        ".write": "auth != null"
+
+        "meta": {
+          ".write": "auth != null && ( (!data.exists() && auth.token.email == 'ailtonito@gmail.com') || (data.exists() && data.child('organizadorUid').val() == auth.uid) )"
+        },
+
+        "dados": {
+          ".write": "auth != null && root.child('eventos').child($eventoId).child('meta').exists()"
+        }
       }
     },
     ".read": false,

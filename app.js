@@ -47,7 +47,8 @@ let state = {
   // ---- Colaboração online (Firebase) ----
   eventoId: null,        // id do evento compartilhado (null = ainda só local neste aparelho)
   somenteLeitura: false, // true quando aberto via link "?ver=1" (visualização, sem editar)
-  syncStatus: 'local'    // 'local' | 'conectando' | 'online' | 'offline'
+  syncStatus: 'local',   // 'local' | 'conectando' | 'online' | 'offline'
+  souOrganizador: false  // true só depois de logar com o e-mail do organizador
 };
 
 function toggleSettings(){
@@ -97,7 +98,7 @@ function restaurarEstado(){
   }
 }
 
-// ---- Colaboração online (Firebase Realtime Database) ----
+// ---- Colaboração online (Firebase Realtime Database + papéis) ----
 let firebaseAuthPronto = false;
 let syncRef = null;
 let syncTimer = null;
@@ -108,18 +109,70 @@ function lerParamsURL(){
   return { evento: p.get('evento'), ver: p.get('ver') === '1' };
 }
 
+// Remove os parâmetros que o Firebase acrescenta na URL depois do login por e-mail
+// (apiKey, oobCode, mode, lang...), mantendo só ?evento= e ?ver= se existirem.
+function limparParametrosAuthDaURL(){
+  const { evento, ver } = lerParamsURL();
+  const url = new URL(location.origin + location.pathname);
+  if(evento) url.searchParams.set('evento', evento);
+  if(ver) url.searchParams.set('ver','1');
+  history.replaceState(null, '', url.toString());
+}
+
 function iniciarFirebase(){
   if(typeof firebase === 'undefined' || typeof db === 'undefined'){
     console.warn('Firebase não carregado — o app segue funcionando 100% offline neste aparelho.');
     return;
   }
-  firebase.auth().signInAnonymously().then(()=>{
-    firebaseAuthPronto = true;
-    const { evento, ver } = lerParamsURL();
-    state.somenteLeitura = ver;
-    if(evento) conectarEvento(evento);
+
+  const finalizarSeForLinkDeLogin = () => {
+    if(!firebase.auth().isSignInWithEmailLink(location.href)) return Promise.resolve();
+    let email = window.localStorage.getItem('churrasco-email-login');
+    if(!email) email = prompt('Confirme o e-mail que você usou para pedir o login de organizador:');
+    if(!email) { limparParametrosAuthDaURL(); return Promise.resolve(); }
+    return firebase.auth().signInWithEmailLink(email, location.href).then(()=>{
+      window.localStorage.removeItem('churrasco-email-login');
+      limparParametrosAuthDaURL();
+    }).catch(err=>{
+      alert('Não foi possível concluir o login de organizador: ' + err.message);
+      limparParametrosAuthDaURL();
+    });
+  };
+
+  finalizarSeForLinkDeLogin().then(()=>{
+    firebase.auth().onAuthStateChanged(user=>{
+      if(!user){
+        firebase.auth().signInAnonymously().catch(err=>{
+          console.warn('Login anônimo do Firebase falhou — seguindo offline.', err);
+        });
+        return;
+      }
+      firebaseAuthPronto = true;
+      state.souOrganizador = !!(user.email && user.email === ORGANIZADOR_EMAIL);
+      const { evento, ver } = lerParamsURL();
+      state.somenteLeitura = ver;
+      if(evento && state.eventoId !== evento) conectarEvento(evento);
+      else render();
+    });
+  });
+}
+
+function iniciarLoginOrganizador(){
+  const email = prompt('Digite o e-mail cadastrado como organizador:');
+  if(!email) return;
+  const actionCodeSettings = { url: location.href, handleCodeInApp: true };
+  firebase.auth().sendSignInLinkToEmail(email, actionCodeSettings).then(()=>{
+    window.localStorage.setItem('churrasco-email-login', email);
+    alert('Enviamos um link de confirmação para ' + email + '. Abra o e-mail NESTE MESMO aparelho/navegador e clique no link para virar organizador.');
   }).catch(err=>{
-    console.warn('Login anônimo do Firebase falhou — seguindo offline.', err);
+    alert('Não foi possível enviar o e-mail: ' + err.message);
+  });
+}
+
+function sairDoLoginOrganizador(){
+  firebase.auth().signOut().then(()=>{
+    state.souOrganizador = false;
+    render();
   });
 }
 
@@ -142,6 +195,12 @@ function conectarEvento(id, opts){
   syncRef = db.ref('eventos/' + id + '/dados');
 
   if(opts.criar){
+    const user = firebase.auth().currentUser;
+    db.ref('eventos/' + id + '/meta').set({
+      organizadorUid: user ? user.uid : null,
+      organizadorEmail: user ? (user.email || null) : null,
+      criadoEm: Date.now()
+    }).catch(err=> console.warn('Não foi possível registrar o evento (confira as regras do banco / se você está logado como organizador).', err));
     ultimoEnviadoJSON = JSON.stringify(snapshotAtual());
     syncRef.set(snapshotAtual());
   }
@@ -182,10 +241,31 @@ function gerarIdEvento(){
 }
 
 function criarLinkCompartilhavel(){
+  if(!state.souOrganizador){
+    alert('Só o organizador pode gerar o link colaborativo. Peça pra ele entrar como organizador neste app.');
+    return;
+  }
   if(!firebaseAuthPronto){
     alert('Ainda conectando ao Firebase — tente de novo em 1 segundo.');
     return;
   }
+  conectarEvento(gerarIdEvento(), {criar:true});
+}
+
+function iniciarNovoEvento(){
+  if(!state.souOrganizador){
+    alert('Só o organizador pode iniciar um evento novo.');
+    return;
+  }
+  if(!confirm('Isso vai começar um evento em branco (convidados e itens atuais ficam guardados no evento anterior, no link antigo). Continuar?')) return;
+  state.convidados = [];
+  state.calculado = false;
+  state.contributions = {};
+  state.customItems = [];
+  state.proporcao = 1;
+  state.draft = {};
+  state.savedAt = null;
+  localStorage.removeItem(STORAGE_KEY);
   conectarEvento(gerarIdEvento(), {criar:true});
 }
 
@@ -433,6 +513,9 @@ function ajustarFonte(dir){
 }
 
 const ORGANIZADOR = { nome:'Ailton Oliveira', telefone:'(11) 91531-4650' };
+// ⚠️ Troque pelo seu e-mail real. Precisa ser IDÊNTICO ao que você vai usar
+// para logar como organizador, e também ao que vai colar nas regras do Firebase.
+const ORGANIZADOR_EMAIL = 'ailtonito@gmail.com';
 const APP_VERSION = 'v0.14';
 
 function fmt(v,u){ const casas = (u==='un'||u==='latas')?0:1; return v.toFixed(casas).replace('.',','); }
@@ -726,11 +809,22 @@ function render(){
     local: null
   }[state.syncStatus];
 
+  const papelLabel = state.somenteLeitura ? '👁 Visualizador (só leitura)'
+    : state.souOrganizador ? '👑 Organizador (edita tudo, cria eventos)'
+    : '✏️ Colaborador (edita este evento)';
+
+  const loginOrganizadorHTML = state.souOrganizador ? `
+    <p style="font-size:0.75rem;color:#7a6d60;margin:10px 0 0;">Logado como organizador (${esc(firebase.auth().currentUser && firebase.auth().currentUser.email || '')}) · <button class="link-btn" onclick="sairDoLoginOrganizador()">sair</button></p>
+  ` : `
+    <p style="font-size:0.75rem;color:#7a6d60;margin:10px 0 0;">É você quem organiza? <button class="link-btn" onclick="iniciarLoginOrganizador()">Entrar como organizador</button> (confirmamos por e-mail)</p>
+  `;
+
   const shareHTML = `
     <section class="card no-print">
       <div class="sec-title disp">🔗 COLABORAR ONLINE</div>
+      <p style="font-size:0.75rem;color:var(--flame);margin-top:-6px;font-weight:700;">${papelLabel}</p>
       ${state.eventoId ? `
-        ${statusLabel ? `<p style="font-size:0.8125rem;color:var(--muted);margin-top:-6px;">${statusLabel}</p>` : ''}
+        ${statusLabel ? `<p style="font-size:0.8125rem;color:var(--muted);margin-top:-4px;">${statusLabel}</p>` : ''}
         <div class="row">
           <input type="text" readonly value="${esc(linkAtual())}" style="flex:1 1 220px;" onclick="this.select()">
           <button class="btn-primary" onclick="copiarLink()">Copiar link</button>
@@ -740,12 +834,16 @@ function render(){
           <button class="btn-ghost" style="flex:1 1 auto;" onclick="copiarLinkVisualizacao()">👁 Copiar link só p/ visualizar</button>
           <button class="btn-ghost" style="flex:1 1 auto;" onclick="enviarRelatorioWhatsApp()">📲 Enviar relatório no WhatsApp</button>
         </div>
-        <p style="font-size:0.75rem;color:#7a6d60;margin:8px 0 0;">Quem abrir este link pode editar junto com você em tempo real. O link "só visualizar" mostra tudo sem deixar mexer em nada.</p>
+        <p style="font-size:0.75rem;color:#7a6d60;margin:8px 0 0;">Quem abrir este link edita junto com você. O link "só visualizar" mostra tudo sem deixar mexer em nada — bom pra compartilhar mais largamente.</p>
+        ${state.souOrganizador ? `<button class="btn-ghost" style="width:100%;margin-top:8px;" onclick="iniciarNovoEvento()">🆕 Iniciar um evento novo do zero</button>` : ''}
         ` : `<p style="font-size:0.75rem;color:#7a6d60;margin:8px 0 0;">Você está no modo visualização — dá pra ver tudo em tempo real, mas não editar.</p>`}
       ` : `
+        ${state.souOrganizador ? `
         <p style="font-size:0.8125rem;color:var(--muted);margin-top:-6px;">Gere um link para outras pessoas colaborarem com você em tempo real, de qualquer aparelho.</p>
         <button class="btn-flame" onclick="criarLinkCompartilhavel()">Gerar link colaborativo</button>
+        ` : `<p style="font-size:0.8125rem;color:var(--muted);margin-top:-6px;">Só o organizador pode criar um evento novo. Se é você, entre como organizador abaixo; se não, peça o link pra ele.</p>`}
       `}
+      ${loginOrganizadorHTML}
     </section>
   `;
 
