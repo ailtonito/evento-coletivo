@@ -43,7 +43,11 @@ let state = {
   tema: localStorage.getItem('churrasco-tema') || 'brasa',
   fontScale: Number(localStorage.getItem('churrasco-fonte')) || 1,
   settingsOpen: false,
-  savedAt: null
+  savedAt: null,
+  // ---- Colaboração online (Firebase) ----
+  eventoId: null,        // id do evento compartilhado (null = ainda só local neste aparelho)
+  somenteLeitura: false, // true quando aberto via link "?ver=1" (visualização, sem editar)
+  syncStatus: 'local'    // 'local' | 'conectando' | 'online' | 'offline'
 };
 
 function toggleSettings(){
@@ -69,6 +73,7 @@ function persistir(){
   }catch(e){
     // localStorage indisponível (ex: navegação privada) — segue sem salvar
   }
+  enviarEstadoParaFirebase();
 }
 
 function restaurarEstado(){
@@ -90,6 +95,145 @@ function restaurarEstado(){
   }catch(e){
     // dados corrompidos ou storage indisponível — segue com estado vazio
   }
+}
+
+// ---- Colaboração online (Firebase Realtime Database) ----
+let firebaseAuthPronto = false;
+let syncRef = null;
+let syncTimer = null;
+let ultimoEnviadoJSON = null; // usado p/ ignorar o "eco" do nosso próprio envio
+
+function lerParamsURL(){
+  const p = new URLSearchParams(location.search);
+  return { evento: p.get('evento'), ver: p.get('ver') === '1' };
+}
+
+function iniciarFirebase(){
+  if(typeof firebase === 'undefined' || typeof db === 'undefined'){
+    console.warn('Firebase não carregado — o app segue funcionando 100% offline neste aparelho.');
+    return;
+  }
+  firebase.auth().signInAnonymously().then(()=>{
+    firebaseAuthPronto = true;
+    const { evento, ver } = lerParamsURL();
+    state.somenteLeitura = ver;
+    if(evento) conectarEvento(evento);
+  }).catch(err=>{
+    console.warn('Login anônimo do Firebase falhou — seguindo offline.', err);
+  });
+}
+
+function snapshotAtual(){
+  return {
+    convidados: state.convidados,
+    calculado: state.calculado,
+    contributions: state.contributions,
+    customItems: state.customItems,
+    proporcao: state.proporcao,
+    atualizadoEm: Date.now()
+  };
+}
+
+function conectarEvento(id, opts){
+  opts = opts || {};
+  state.eventoId = id;
+  state.syncStatus = 'conectando';
+  if(syncRef) syncRef.off();
+  syncRef = db.ref('eventos/' + id + '/dados');
+
+  if(opts.criar){
+    ultimoEnviadoJSON = JSON.stringify(snapshotAtual());
+    syncRef.set(snapshotAtual());
+  }
+
+  syncRef.on('value', (snap)=>{
+    state.syncStatus = 'online';
+    const dados = snap.val();
+    if(dados){
+      const chegouJSON = JSON.stringify(dados);
+      if(chegouJSON !== ultimoEnviadoJSON){
+        state.convidados = dados.convidados || [];
+        state.calculado = !!dados.calculado;
+        state.contributions = dados.contributions || {};
+        state.customItems = dados.customItems || [];
+        state.proporcao = dados.proporcao || 1;
+      }
+    }
+    render();
+  }, (err)=>{
+    console.warn('Erro de sincronização com o Firebase (confira as regras do banco).', err);
+    state.syncStatus = 'offline';
+    render();
+  });
+
+  atualizarURLComEvento(id);
+  render();
+}
+
+function atualizarURLComEvento(id){
+  const url = new URL(location.href);
+  url.searchParams.set('evento', id);
+  if(state.somenteLeitura) url.searchParams.set('ver','1'); else url.searchParams.delete('ver');
+  history.replaceState(null, '', url.toString());
+}
+
+function gerarIdEvento(){
+  return Math.random().toString(36).slice(2,8) + Date.now().toString(36).slice(-4);
+}
+
+function criarLinkCompartilhavel(){
+  if(!firebaseAuthPronto){
+    alert('Ainda conectando ao Firebase — tente de novo em 1 segundo.');
+    return;
+  }
+  conectarEvento(gerarIdEvento(), {criar:true});
+}
+
+function enviarEstadoParaFirebase(){
+  if(!syncRef || state.somenteLeitura) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(()=>{
+    const snap = snapshotAtual();
+    ultimoEnviadoJSON = JSON.stringify(snap);
+    syncRef.set(snap).catch(err=> console.warn('Falha ao sincronizar com o Firebase', err));
+  }, 400);
+}
+
+function linkAtual(){ return location.href; }
+
+function linkSomenteLeitura(){
+  const url = new URL(location.href);
+  url.searchParams.set('ver','1');
+  return url.toString();
+}
+
+function copiarTexto(texto, mensagem){
+  navigator.clipboard.writeText(texto).then(()=>{
+    alert(mensagem);
+  }).catch(()=>{
+    prompt('Copie o link abaixo:', texto);
+  });
+}
+function copiarLink(){ copiarTexto(linkAtual(), 'Link copiado! Quem abrir pode editar junto com você.'); }
+function copiarLinkVisualizacao(){ copiarTexto(linkSomenteLeitura(), 'Link de visualização copiado!'); }
+
+function textoRelatorioWhatsApp(){
+  const ctx = window.__RELATORIO_CTX || {itensCalc:[], adultos:0, adolescentes:0, criancas:0};
+  let txt = `🔥 *CHURRASCO COLETIVO*\n${ctx.adultos} adultos · ${ctx.adolescentes} adolescentes · ${ctx.criancas} crianças\n\n`;
+  (ctx.itensCalc || []).forEach(cat=>{
+    txt += `*${cat.nome.toUpperCase()}*\n`;
+    cat.itens.forEach(it=>{
+      const emoji = it.status==='completo' ? '✅' : (it.status==='parcial' ? '🟠' : '⚪');
+      txt += `${emoji} ${it.nome}: ${fmt(it.atribuido,it.unidade)}/${fmt(it.necessario,it.unidade)} ${it.unidade}\n`;
+    });
+    txt += `\n`;
+  });
+  if(state.eventoId) txt += `Acompanhe e colabore aqui: ${linkAtual()}\n`;
+  txt += `Organizado por ${ORGANIZADOR.nome} · ${ORGANIZADOR.telefone}`;
+  return txt;
+}
+function enviarRelatorioWhatsApp(){
+  window.open('https://wa.me/?text=' + encodeURIComponent(textoRelatorioWhatsApp()), '_blank');
 }
 
 function tempoRelativo(ms){
@@ -485,7 +629,7 @@ function render(){
   const guestChips = state.convidados.map(c=>`
     <span class="chip">${esc(c.nome)}
       <span style="color:${c.tipo==='crianca'?'#8fa876':'#f2a93b'};font-size:0.6875rem;text-transform:uppercase;">${TIPOS[c.tipo].label}</span>
-      <button class="no-print" onclick="removerConvidado(${c.id})">✕</button>
+      ${state.somenteLeitura ? '' : `<button class="no-print" onclick="removerConvidado(${c.id})">✕</button>`}
     </span>`).join('');
 
   const dashHTML = itensCalc ? `
@@ -524,16 +668,16 @@ function render(){
         return `<div class="item-row status-${it.status}" style="border-left:3px solid ${s.color};padding-left:10px;">
           <div class="item-head">
             <div>
-              <div style="font-weight:600;font-size:0.875rem;">${esc(it.nome)} ${it.isCustom?`<button class="no-print btn-ghost" style="padding:2px 6px;font-size:0.625rem;margin-left:6px;" onclick="removerItemCustom('${esc(it.nome)}')">remover</button>`:''}</div>
+              <div style="font-weight:600;font-size:0.875rem;">${esc(it.nome)} ${(it.isCustom && !state.somenteLeitura)?`<button class="no-print btn-ghost" style="padding:2px 6px;font-size:0.625rem;margin-left:6px;" onclick="removerItemCustom('${esc(it.nome)}')">remover</button>`:''}</div>
               <div style="font-size:0.75rem;color:var(--muted);">${fmt(it.atribuido,it.unidade)} de ${fmt(it.necessario,it.unidade)} ${it.unidade}</div>
             </div>
             <span class="status-tag" style="color:${s.color}">${it.status==='parcial' ? 'Faltam '+fmt(it.restante,it.unidade)+' '+it.unidade : s.label}</span>
           </div>
           ${it.lista.length? `<div class="no-print" style="margin-top:8px;">${it.lista.map(c=>{
             const g = colaboradores.find(x=>x.id===c.guestId);
-            return `<span class="chip">${esc(g?g.nome:'?')} <span style="color:#8fa876">${fmt(c.qtd,it.unidade)} ${it.unidade}</span>${c.obs?` <span style="color:var(--muted);font-style:italic;">"${esc(c.obs)}"</span>`:''} <button onclick="removerContribuicao('${esc(it.nome)}','${c.id}')">✕</button></span>`;
+            return `<span class="chip">${esc(g?g.nome:'?')} <span style="color:#8fa876">${fmt(c.qtd,it.unidade)} ${it.unidade}</span>${c.obs?` <span style="color:var(--muted);font-style:italic;">"${esc(c.obs)}"</span>`:''}${state.somenteLeitura?'':` <button onclick="removerContribuicao('${esc(it.nome)}','${c.id}')">✕</button>`}</span>`;
           }).join('')}</div>` : ''}
-          ${it.restante>0 ? `<div class="contrib-form no-print">
+          ${(it.restante>0 && !state.somenteLeitura) ? `<div class="contrib-form no-print">
             <select onchange="setDraft('${esc(it.nome)}','guestId',this.value)">
               <option value="">Quem traz?</option>
               ${colaboradores.map(c=>`<option value="${c.id}" ${d.guestId==c.id?'selected':''}>${esc(c.nome)}</option>`).join('')}
@@ -549,7 +693,7 @@ function render(){
     </section>
   `).join('') : '';
 
-  const addItemHTML = itensCalc ? `
+  const addItemHTML = (itensCalc && !state.somenteLeitura) ? `
     <section class="card no-print">
       <div class="sec-title disp">ACRESCENTAR ITEM</div>
       <p style="font-size:0.8125rem;color:var(--muted);margin-top:-6px;">Ex: vinho, salada, ou "Outros" dentro de Carnes (costela, maminha...). Você define a quantidade total necessária.</p>
@@ -575,10 +719,40 @@ function render(){
     </div>
   ` : '';
 
+  const statusLabel = {
+    conectando: '🟡 conectando…',
+    online: '🟢 sincronizado ao vivo',
+    offline: '🔴 sem conexão (mudanças ficam só neste aparelho por enquanto)',
+    local: null
+  }[state.syncStatus];
+
+  const shareHTML = `
+    <section class="card no-print">
+      <div class="sec-title disp">🔗 COLABORAR ONLINE</div>
+      ${state.eventoId ? `
+        ${statusLabel ? `<p style="font-size:0.8125rem;color:var(--muted);margin-top:-6px;">${statusLabel}</p>` : ''}
+        <div class="row">
+          <input type="text" readonly value="${esc(linkAtual())}" style="flex:1 1 220px;" onclick="this.select()">
+          <button class="btn-primary" onclick="copiarLink()">Copiar link</button>
+        </div>
+        ${!state.somenteLeitura ? `
+        <div class="row" style="margin-top:8px;">
+          <button class="btn-ghost" style="flex:1 1 auto;" onclick="copiarLinkVisualizacao()">👁 Copiar link só p/ visualizar</button>
+          <button class="btn-ghost" style="flex:1 1 auto;" onclick="enviarRelatorioWhatsApp()">📲 Enviar relatório no WhatsApp</button>
+        </div>
+        <p style="font-size:0.75rem;color:#7a6d60;margin:8px 0 0;">Quem abrir este link pode editar junto com você em tempo real. O link "só visualizar" mostra tudo sem deixar mexer em nada.</p>
+        ` : `<p style="font-size:0.75rem;color:#7a6d60;margin:8px 0 0;">Você está no modo visualização — dá pra ver tudo em tempo real, mas não editar.</p>`}
+      ` : `
+        <p style="font-size:0.8125rem;color:var(--muted);margin-top:-6px;">Gere um link para outras pessoas colaborarem com você em tempo real, de qualquer aparelho.</p>
+        <button class="btn-flame" onclick="criarLinkCompartilhavel()">Gerar link colaborativo</button>
+      `}
+    </section>
+  `;
+
   document.getElementById('app').innerHTML = `
     <div class="hero">
       <div class="hero-inner">
-        <div class="eyebrow disp">🔥 OFFLINE · CHURRASCO COLETIVO</div>
+        <div class="eyebrow disp">🔥 ${state.eventoId ? (state.somenteLeitura?'VISUALIZANDO':'ONLINE') : 'OFFLINE'} · CHURRASCO COLETIVO</div>
         <h1 class="disp">QUEM VEM, TRAZ.</h1>
         <p>Liste os convidados, feche a lista e divida cada item entre quem quiser colaborar. Funciona sem internet.</p>
         <button class="settings-toggle no-print ${state.settingsOpen?'open':''}" onclick="toggleSettings()">
@@ -608,7 +782,9 @@ function render(){
         <span>💾 Rascunho salvo neste aparelho ${tempoRelativo(state.savedAt)} · ${expiraEm(state.savedAt)}</span>
         <button class="link-btn" onclick="recomecar()">Começar do zero</button>
       </div>` : ''}
-      <div class="no-print" style="display:flex;flex-wrap:wrap;gap:8px;margin:${state.savedAt?'-6px 0 14px':'0 0 14px'};">
+      ${shareHTML}
+      ${!state.somenteLeitura ? `
+      <div class="no-print" style="display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px;">
         <button class="btn-ghost" style="flex:1 1 auto;padding:8px;font-size:0.75rem;" onclick="baixarBackup()" ${state.convidados.length===0?'disabled':''}>⬇️ Baixar backup</button>
         <button class="btn-ghost" style="flex:1 1 auto;padding:8px;font-size:0.75rem;" onclick="abrirRestaurarBackup()">⬆️ Restaurar backup</button>
         <input type="file" id="input-backup" accept="application/json" style="display:none;" onchange="restaurarBackup(this)">
@@ -676,6 +852,18 @@ function render(){
           </div>
         ` : ''}
       </section>
+      ` : `
+      <section class="card no-print">
+        <div class="sec-title disp">👥 CONVIDADOS</div>
+        <div>${guestChips}</div>
+        <div class="counts">
+          <span><b>${adultos}</b> adultos</span>
+          <span><b>${adolescentes}</b> adolescentes</span>
+          <span><b>${criancas}</b> crianças</span>
+          <span><b>${state.convidados.length}</b> no total</span>
+        </div>
+      </section>
+      `}
 
       ${dashHTML}
       ${addItemHTML}
@@ -693,7 +881,10 @@ function render(){
 
 aplicarTema();
 aplicarFonte();
-restaurarEstado();
+if(!lerParamsURL().evento){
+  restaurarEstado(); // só restaura o rascunho local se não estiver entrando num evento compartilhado
+}
 render();
+iniciarFirebase();
 window.addEventListener('beforeunload', persistir);
 document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='hidden') persistir(); });
