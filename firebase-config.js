@@ -5,7 +5,7 @@
 const firebaseConfig = {
   apiKey: "AIzaSyCzo5NKfLLubMiPtn_5DJQ58mi9DhBp20A",
   authDomain: "churrasco-coletivo.firebaseapp.com",
-  // https://churrasco-coletivo-default-rtdb.firebaseio.com
+  // ⚠️ SUBSTITUA pela URL do seu Realtime Database (ver passo 2 das instruções).
   // Formato: https://churrasco-coletivo-default-rtdb.<REGIAO>.firebasedatabase.app
   databaseURL: "https://churrasco-coletivo-default-rtdb.firebaseio.com",
   projectId: "churrasco-coletivo",
@@ -16,3 +16,8 @@ const firebaseConfig = {
 
 firebase.initializeApp(firebaseConfig);
 const db = firebase.database();
+
+// ⚠️ Troque pelo seu e-mail real. Precisa ser IDÊNTICO ao e-mail que você vai
+// usar pra logar como administrador, e também ao que está em database.rules.json.
+const ORGANIZADOR_EMAIL = 'ailtonito@gmail.com';
+
