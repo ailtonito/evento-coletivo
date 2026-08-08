@@ -109,17 +109,23 @@ function limparEventosVencidosDaLista(lista, uidForcado){
     if(!ev.dataEvento) return;
     const vencimento = new Date(ev.dataEvento + 'T00:00:00').getTime() + UM_DIA;
     if(AGORA > vencimento){
-      excluirEventoPortal(ev.id, ev.donoUid || uidForcado);
+      excluirEventoPortal(ev.id, ev.donoUid || uidForcado, {silencioso:true});
     }
   });
 }
 
-function excluirEventoPortal(eventoId, donoUid){
+function excluirEventoPortal(eventoId, donoUid, opts){
+  opts = opts || {};
   const updates = {};
-  updates['eventos/' + eventoId] = null;
+  updates['eventos/' + eventoId + '/dados'] = null;
+  updates['eventos/' + eventoId + '/meta'] = null;
   updates['todosEventos/' + eventoId] = null;
   if(donoUid) updates['meusEventos/' + donoUid + '/' + eventoId] = null;
-  db.ref().update(updates).catch(err => console.warn('Falha ao excluir evento vencido', err));
+  return db.ref().update(updates).catch(err=>{
+    console.warn('Falha ao excluir evento', err);
+    if(!opts.silencioso) alert('Não foi possível excluir o evento: ' + err.message + '\n\nConfira se as regras do Realtime Database publicadas são as mais recentes.');
+    throw err;
+  });
 }
 
 // ---- autenticação ----
@@ -217,11 +223,11 @@ function copiarLinkPortal(id, somenteVer){
 }
 function excluirMeuEvento(id){
   if(!confirm('Excluir este evento agora? Não dá pra desfazer.')) return;
-  excluirEventoPortal(id, firebase.auth().currentUser.uid);
+  excluirEventoPortal(id, firebase.auth().currentUser.uid).catch(()=>{});
 }
 function excluirEventoAdminPortal(id, donoUid){
   if(!confirm('Excluir este evento agora (como admin)? Não dá pra desfazer.')) return;
-  excluirEventoPortal(id, donoUid);
+  excluirEventoPortal(id, donoUid).catch(()=>{});
 }
 
 // ---- telas ----

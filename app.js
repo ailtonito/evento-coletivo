@@ -216,15 +216,37 @@ function voltarParaMeusEventos(){
   location.href = location.pathname;
 }
 
+function alterarDataEvento(novaData){
+  if(!podeExcluirEvento()) return;
+  if(!novaData) { alert('Escolha uma data válida.'); return; }
+  const donoUid = state.eventoMeta && state.eventoMeta.donoUid;
+  const updates = {};
+  updates['eventos/' + state.eventoId + '/meta/dataEvento'] = novaData;
+  if(donoUid) updates['meusEventos/' + donoUid + '/' + state.eventoId + '/dataEvento'] = novaData;
+  updates['todosEventos/' + state.eventoId + '/dataEvento'] = novaData;
+  db.ref().update(updates).then(()=>{
+    state.eventoMeta.dataEvento = novaData;
+    alert('Data atualizada! O evento agora some 1 dia depois de ' + novaData + '.');
+    render();
+  }).catch(err=>{
+    alert('Não foi possível salvar a nova data: ' + err.message);
+  });
+}
+
 function excluirEventoAtual(){
   if(!podeExcluirEvento()) return;
   if(!confirm('Excluir este evento agora pra todo mundo? Não dá pra desfazer.')) return;
   const donoUid = state.eventoMeta && state.eventoMeta.donoUid;
   const updates = {};
-  updates['eventos/' + state.eventoId] = null;
+  updates['eventos/' + state.eventoId + '/dados'] = null;
+  updates['eventos/' + state.eventoId + '/meta'] = null;
   updates['todosEventos/' + state.eventoId] = null;
   if(donoUid) updates['meusEventos/' + donoUid + '/' + state.eventoId] = null;
-  db.ref().update(updates).then(()=>{ voltarParaMeusEventos(); });
+  db.ref().update(updates).then(()=>{
+    voltarParaMeusEventos();
+  }).catch(err=>{
+    alert('Não foi possível excluir o evento: ' + err.message + '\n\nConfira se as regras do Realtime Database publicadas são as mais recentes.');
+  });
 }
 
 function enviarEstadoParaFirebase(){
@@ -489,7 +511,7 @@ function ajustarFonte(dir){
 }
 
 const ORGANIZADOR = { nome:'Ailton Oliveira', telefone:'(11) 91531-4650' };
-const APP_VERSION = 'v0.15';
+const APP_VERSION = 'v0.16';
 
 function fmt(v,u){ const casas = (u==='un'||u==='latas')?0:1; return v.toFixed(casas).replace('.',','); }
 
@@ -869,8 +891,10 @@ function render(){
           </div>
           <p style="font-size:0.75rem;color:#7a6d60;margin:6px 0 0;">Quem abre o link de cima edita junto com você. O de "visualizar" só mostra, sem deixar mexer — bom pra compartilhar mais largamente.</p>
         </div>
+        ` : ''}
+        ${souDono ? `
         <div>
-          <span class="settings-label">Backup neste aparelho</span>
+          <span class="settings-label">Backup neste aparelho (só o dono vê)</span>
           <div class="row" style="margin-top:6px;">
             <button class="btn-ghost" style="flex:1 1 auto;" onclick="baixarBackup()" ${state.convidados.length===0?'disabled':''}>⬇️ Baixar backup</button>
             <button class="btn-ghost" style="flex:1 1 auto;" onclick="abrirRestaurarBackup()">⬆️ Restaurar backup</button>
@@ -881,6 +905,12 @@ function render(){
         ${podeExcluir ? `
         <div>
           <span class="settings-label">Este evento</span>
+          ${meta && meta.dataEvento ? `
+          <div class="row" style="margin-top:6px;align-items:center;">
+            <input type="date" id="input-nova-data" value="${esc(meta.dataEvento)}" style="flex:1 1 auto;">
+            <button class="btn-primary" onclick="alterarDataEvento(document.getElementById('input-nova-data').value)">💾 Salvar nova data</button>
+          </div>
+          ` : ''}
           <div class="row" style="margin-top:6px;">
             ${souDono ? `<button class="btn-ghost" style="flex:1 1 auto;" onclick="voltarParaMeusEventos()">◀ Meus eventos</button>` : ''}
             <button class="btn-ghost" style="flex:1 1 auto;color:var(--bad);" onclick="excluirEventoAtual()">🗑 Excluir agora</button>
@@ -919,6 +949,7 @@ function render(){
       </div>
     </div>
     <div class="wrap">
+      <button class="link-btn no-print" style="margin:14px 0 0;font-size:0.8125rem;" onclick="voltarParaMeusEventos()">🏠 Início</button>
       ${state.savedAt ? `
       <div class="save-status no-print">
         <span>💾 Rascunho salvo neste aparelho ${tempoRelativo(state.savedAt)} · ${expiraEm(state.savedAt)}</span>
