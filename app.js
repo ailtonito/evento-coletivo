@@ -711,6 +711,14 @@ function setDraft(itemNome, field, value){
   state.draft[itemNome][field] = value;
 }
 
+function selecionarContribuidorPorNome(itemNome, nomeDigitado){
+  if(!state.draft[itemNome]) state.draft[itemNome] = {guestId:'', qtd:'', obs:''};
+  const alvo = normalizar(nomeDigitado);
+  const encontrado = state.convidados.find(c=> normalizar(c.nome) === alvo);
+  state.draft[itemNome].guestId = encontrado ? encontrado.id : '';
+  state.draft[itemNome].nomeDigitado = nomeDigitado;
+}
+
 function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
 function render(){
@@ -793,10 +801,9 @@ function render(){
             return `<span class="chip">${esc(g?g.nome:'?')} <span style="color:#8fa876">${fmt(c.qtd,it.unidade)} ${it.unidade}</span>${c.obs?` <span style="color:var(--muted);font-style:italic;">"${esc(c.obs)}"</span>`:''}${state.somenteLeitura?'':` <button onclick="removerContribuicao('${esc(it.nome)}','${c.id}')">✕</button>`}</span>`;
           }).join('')}</div>` : ''}
           ${(it.restante>0 && !state.somenteLeitura) ? `<div class="contrib-form no-print">
-            <select onchange="setDraft('${esc(it.nome)}','guestId',this.value)">
-              <option value="">Quem traz?</option>
-              ${colaboradores.map(c=>`<option value="${c.id}" ${d.guestId==c.id?'selected':''}>${esc(c.nome)}</option>`).join('')}
-            </select>
+            <input type="text" list="lista-colaboradores" placeholder="Quem traz? (digite pra buscar)" style="flex:1 1 140px;"
+              value="${esc(d.nomeDigitado != null ? d.nomeDigitado : (colaboradores.find(c=>c.id==d.guestId)?.nome || ''))}"
+              oninput="selecionarContribuidorPorNome('${esc(it.nome)}', this.value)">
             <input type="number" min="0" max="${it.restante}" step="${step}" value="${d.qtd}" placeholder="até ${fmt(it.restante,it.unidade)}"
               onchange="setDraft('${esc(it.nome)}','qtd',this.value)">
             <input type="text" placeholder="obs (ex: picanha)" style="width:110px;" value="${esc(d.obs||'')}"
@@ -807,6 +814,7 @@ function render(){
       }).join('')}
     </section>
   `).join('') : '';
+  const datalistColaboradoresHTML = itensCalc ? `<datalist id="lista-colaboradores">${colaboradores.map(c=>`<option value="${esc(c.nome)}">`).join('')}</datalist>` : '';
 
   const addItemHTML = (itensCalc && !state.somenteLeitura) ? `
     <section class="card no-print">
@@ -1035,6 +1043,7 @@ function render(){
 
       ${dashHTML}
       ${addItemHTML}
+      ${datalistColaboradoresHTML}
       ${listaHTML}
       ${printBtn}
 

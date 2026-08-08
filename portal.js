@@ -230,6 +230,20 @@ function excluirEventoAdminPortal(id, donoUid){
   excluirEventoPortal(id, donoUid).catch(()=>{});
 }
 
+function reivindicarLink(){
+  const bruto = (document.getElementById('input-reivindicar-link').value || '').trim();
+  if(!bruto){ alert('Cole o link ou o código que você recebeu.'); return; }
+  let id = null, ver = false;
+  try{
+    const url = new URL(bruto.includes('://') ? bruto : 'https://x.com/?' + bruto.replace(/^\?/,''));
+    id = url.searchParams.get('evento');
+    ver = url.searchParams.get('ver') === '1';
+  }catch(e){ /* não é uma URL válida, tratamos como código puro abaixo */ }
+  if(!id) id = bruto.replace(/[^a-z0-9]/gi,''); // sobrou só o código, sem link
+  if(!id){ alert('Não consegui reconhecer esse link/código. Confira e tente de novo.'); return; }
+  location.href = location.pathname + '?evento=' + id + (ver ? '&ver=1' : '');
+}
+
 // ---- telas ----
 function renderPortal(){
   const app = document.getElementById('app');
@@ -252,26 +266,47 @@ function telaLogin(){
     </div></div>
     <div class="wrap">
       <section class="card">
-        <button class="btn-flame" style="background:#fff;color:#333;" onclick="loginGoogle()">🔵 Entrar com Google</button>
-        <div style="text-align:center;color:var(--muted);font-size:0.75rem;margin:14px 0;">ou com e-mail e senha</div>
+        <div class="auth-tabs">
+          <button class="auth-tab ${portalState.modoAuth==='entrar'?'active':''}" onclick="portalState.modoAuth='entrar';portalState.erroAuth='';renderPortal()">Entrar</button>
+          <button class="auth-tab ${portalState.modoAuth==='criarConta'?'active':''}" onclick="portalState.modoAuth='criarConta';portalState.erroAuth='';renderPortal()">Criar conta</button>
+        </div>
+
+        <button class="btn-flame" style="background:#fff;color:#333;" onclick="loginGoogle()">🔵 Continuar com Google</button>
+        <div style="text-align:center;color:var(--muted);font-size:0.75rem;margin:14px 0;">ou com e-mail</div>
+
         ${portalState.modoAuth === 'criarConta' ? `
-          <input type="text" placeholder="Seu nome" value="${escPortal(portalState.formNome)}" style="width:100%;margin-bottom:8px;" oninput="portalState.formNome=this.value">
+          <div class="field-group">
+            <label class="field-label">Seu nome</label>
+            <input type="text" placeholder="Como devemos te chamar" value="${escPortal(portalState.formNome)}" style="width:100%;" oninput="portalState.formNome=this.value">
+          </div>
         ` : ''}
-        <input type="email" placeholder="seuemail@exemplo.com" value="${escPortal(portalState.formEmail)}" style="width:100%;margin-bottom:8px;" oninput="portalState.formEmail=this.value">
-        <input type="password" placeholder="Senha" value="${escPortal(portalState.formSenha)}" style="width:100%;margin-bottom:8px;" oninput="portalState.formSenha=this.value">
+        <div class="field-group">
+          <label class="field-label">E-mail</label>
+          <input type="email" placeholder="seu@email.com" value="${escPortal(portalState.formEmail)}" style="width:100%;" oninput="portalState.formEmail=this.value">
+        </div>
+        <div class="field-group">
+          <label class="field-label">Senha</label>
+          <input type="password" placeholder="Sua senha" value="${escPortal(portalState.formSenha)}" style="width:100%;" oninput="portalState.formSenha=this.value">
+        </div>
         ${portalState.erroAuth ? `<p style="color:var(--bad);font-size:0.8125rem;">${escPortal(portalState.erroAuth)}</p>` : ''}
         ${portalState.modoAuth === 'criarConta' ? `
           <button class="btn-primary" style="width:100%;" onclick="criarContaEmailSenha()">Criar conta e pedir acesso</button>
-          <p style="font-size:0.8125rem;margin-top:10px;">Já tem conta? <button class="link-btn" onclick="portalState.modoAuth='entrar';renderPortal()">Entrar</button></p>
         ` : `
           <button class="btn-primary" style="width:100%;" onclick="entrarComEmailSenha()">Entrar</button>
-          <p style="font-size:0.8125rem;margin-top:10px;">
-            <button class="link-btn" onclick="recuperarSenha()">Esqueci a senha</button> ·
-            <button class="link-btn" onclick="portalState.modoAuth='criarConta';renderPortal()">Criar conta nova</button>
+          <p style="font-size:0.8125rem;margin-top:10px;text-align:center;">
+            <button class="link-btn" onclick="recuperarSenha()">Esqueci a senha</button>
           </p>
         `}
       </section>
-      <p style="text-align:center;font-size:0.75rem;color:#7a6d60;">Recebeu um link de evento? Abra ele direto — não precisa entrar por aqui.</p>
+
+      <div class="claim-box no-print">
+        <span class="settings-label">📎 Recebeu um convite?</span>
+        <p style="font-size:0.8125rem;color:var(--muted);margin:6px 0 10px;">Cole aqui o link ou o código que te mandaram — não precisa entrar com conta pra isso.</p>
+        <div class="row">
+          <input type="text" id="input-reivindicar-link" placeholder="Cole o link ou código do evento" style="flex:1 1 180px;" onkeydown="if(event.key==='Enter')reivindicarLink()">
+          <button class="btn-primary" onclick="reivindicarLink()">Abrir evento</button>
+        </div>
+      </div>
 
       <div class="feature-grid">
         <div class="feature-card">
