@@ -110,6 +110,7 @@ let firebaseAuthPronto = false;
 let syncRef = null;
 let syncTimer = null;
 let ultimoEnviadoJSON = null; // usado p/ ignorar o "eco" do nosso próprio envio
+let ultimoConteudoEnviado = null; // snapshot (sem timestamp) do último envio — evita reenviar dado igual
 
 function lerParamsURL(){
   const p = new URLSearchParams(location.search);
@@ -145,8 +146,7 @@ function snapshotAtual(){
     contributions: state.contributions,
     customItems: state.customItems,
     itensRemovidos: state.itensRemovidos,
-    proporcao: state.proporcao,
-    atualizadoEm: Date.now()
+    proporcao: state.proporcao
   };
 }
 
@@ -207,26 +207,34 @@ function souDonoDoEvento(){
   const user = firebase.auth().currentUser;
   return !!(user && state.eventoMeta && state.eventoMeta.donoUid === user.uid);
 }
+function podeExcluirEvento(){
+  const user = firebase.auth().currentUser;
+  return souDonoDoEvento() || !!(user && user.email === ORGANIZADOR_EMAIL);
+}
 
 function voltarParaMeusEventos(){
   location.href = location.pathname;
 }
 
 function excluirEventoAtual(){
-  if(!souDonoDoEvento()) return;
+  if(!podeExcluirEvento()) return;
   if(!confirm('Excluir este evento agora pra todo mundo? Não dá pra desfazer.')) return;
+  const donoUid = state.eventoMeta && state.eventoMeta.donoUid;
   const updates = {};
   updates['eventos/' + state.eventoId] = null;
   updates['todosEventos/' + state.eventoId] = null;
-  updates['meusEventos/' + state.eventoMeta.donoUid + '/' + state.eventoId] = null;
+  if(donoUid) updates['meusEventos/' + donoUid + '/' + state.eventoId] = null;
   db.ref().update(updates).then(()=>{ voltarParaMeusEventos(); });
 }
 
 function enviarEstadoParaFirebase(){
   if(!syncRef || state.somenteLeitura) return;
+  const conteudoJSON = JSON.stringify(snapshotAtual());
+  if(conteudoJSON === ultimoConteudoEnviado) return; // nada mudou de verdade, não faz nada
   clearTimeout(syncTimer);
   syncTimer = setTimeout(()=>{
-    const snap = snapshotAtual();
+    ultimoConteudoEnviado = conteudoJSON;
+    const snap = { ...JSON.parse(conteudoJSON), atualizadoEm: Date.now() };
     ultimoEnviadoJSON = JSON.stringify(snap);
     syncRef.set(snap).catch(err=> console.warn('Falha ao sincronizar com o Firebase', err));
   }, 400);
@@ -400,6 +408,7 @@ function recomecar(){
   state.itensRemovidos = [];
   state.proporcao = 1;
   state.savedAt = null;
+  persistir();
   render();
 }
 
@@ -445,6 +454,7 @@ function restaurarBackup(input){
       state.itensRemovidos = dados.itensRemovidos || [];
       state.proporcao = dados.proporcao || 1;
       state.savedAt = Date.now();
+      persistir();
       render();
       alert('Backup restaurado com sucesso!');
     }catch(err){
@@ -514,10 +524,12 @@ function categoriasCompletas(){
 function removerItemPadrao(nome){
   if(!state.itensRemovidos.includes(nome)) state.itensRemovidos.push(nome);
   delete state.contributions[nome];
+  persistir();
   render();
 }
 function restaurarItemPadrao(nome){
   state.itensRemovidos = state.itensRemovidos.filter(n=>n!==nome);
+  persistir();
   render();
 }
 function removerTodosItensPadrao(){
@@ -525,10 +537,12 @@ function removerTodosItensPadrao(){
   const todosNomes = CATEGORIAS_BASE.flatMap(c=>c.itens.map(i=>i.nome));
   state.itensRemovidos = todosNomes;
   todosNomes.forEach(n=> delete state.contributions[n]);
+  persistir();
   render();
 }
 function restaurarTodosItensPadrao(){
   state.itensRemovidos = [];
+  persistir();
   render();
 }
 
@@ -537,6 +551,7 @@ function adicionarConvidado(){
   if(!n) return;
   state.convidados.push({id:Date.now(), nome:n, tipo:state.tipoInput});
   state.nomeInput=''; state.calculado=false;
+  persistir();
   render();
 }
 function removerConvidado(id){
@@ -544,6 +559,7 @@ function removerConvidado(id){
   Object.keys(state.contributions).forEach(k=>{
     state.contributions[k] = state.contributions[k].filter(c=>c.guestId!==id);
   });
+  persistir();
   render();
 }
 
@@ -618,16 +634,18 @@ function confirmarImportacao(){
   entradas.forEach((e,i)=> state.convidados.push({id:Date.now()+i, nome:e.nome.trim(), tipo:e.tipo}) );
   state.pendingImport = null;
   state.bulkText=''; state.calculado=false;
+  persistir();
   render();
 }
 function cancelarImportacao(){
   state.pendingImport = null;
   render();
 }
-function calcular(){ state.calculado = true; render(); }
+function calcular(){ state.calculado = true; persistir(); render(); }
 
 function ajustarProporcao(delta){
   state.proporcao = Math.max(0.1, Math.round((state.proporcao + delta)*10)/10);
+  persistir();
   render();
 }
 
@@ -638,11 +656,13 @@ function adicionarItemCustom(){
   if(!n || !qtd || qtd<=0) return;
   state.customItems.push({nome:n, unidade:f.unidade, necessario:qtd, categoria:f.categoria});
   state.customForm = {nome:'', unidade:'kg', qtd:'', categoria:f.categoria};
+  persistir();
   render();
 }
 function removerItemCustom(nome){
   state.customItems = state.customItems.filter(i=>i.nome!==nome);
   delete state.contributions[nome];
+  persistir();
   render();
 }
 
@@ -655,10 +675,12 @@ function adicionarContribuicao(itemNome, restante){
   if(!state.contributions[itemNome]) state.contributions[itemNome]=[];
   state.contributions[itemNome].push({id, guestId:Number(d.guestId), qtd, obs:(d.obs||'').trim()});
   state.draft[itemNome] = {guestId:'', qtd:'', obs:''};
+  persistir();
   render();
 }
 function removerContribuicao(itemNome, id){
   state.contributions[itemNome] = (state.contributions[itemNome]||[]).filter(c=>c.id!==id);
+  persistir();
   render();
 }
 
@@ -807,8 +829,10 @@ function render(){
   }[state.syncStatus];
 
   const souDono = souDonoDoEvento();
+  const podeExcluir = podeExcluirEvento();
   const papelLabel = state.somenteLeitura ? '👁 Visualizador (só leitura)'
     : souDono ? '👑 Você é o dono deste evento'
+    : podeExcluir ? '🛠 Você é admin (não é o dono, mas pode gerenciar)'
     : '✏️ Colaborador (edita este evento)';
 
   const meta = state.eventoMeta;
@@ -854,11 +878,11 @@ function render(){
           </div>
         </div>
         ` : ''}
-        ${souDono ? `
+        ${podeExcluir ? `
         <div>
           <span class="settings-label">Este evento</span>
           <div class="row" style="margin-top:6px;">
-            <button class="btn-ghost" style="flex:1 1 auto;" onclick="voltarParaMeusEventos()">◀ Meus eventos</button>
+            ${souDono ? `<button class="btn-ghost" style="flex:1 1 auto;" onclick="voltarParaMeusEventos()">◀ Meus eventos</button>` : ''}
             <button class="btn-ghost" style="flex:1 1 auto;color:var(--bad);" onclick="excluirEventoAtual()">🗑 Excluir agora</button>
           </div>
         </div>` : ''}
@@ -989,7 +1013,6 @@ function render(){
       </div>
     </div>
   `;
-  persistir();
 }
 
 aplicarTema();

@@ -17,7 +17,7 @@
       "$uid": {
         ".read": "auth != null && (auth.uid == $uid || auth.token.email == 'ailtonito@gmail.com')",
         "$eventoId": {
-          ".write": "auth != null && auth.uid == $uid"
+          ".write": "auth != null && (auth.uid == $uid || auth.token.email == 'ailtonito@gmail.com')"
         }
       }
     },
