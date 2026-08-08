@@ -48,9 +48,11 @@ let state = {
   // ---- Colaboração online (Firebase) ----
   eventoId: null,        // id do evento compartilhado (null = ainda só local neste aparelho)
   eventoMeta: null,      // {donoUid, donoEmail, nomeEvento, dataEvento, criadoEm}
-  somenteLeitura: false, // true quando aberto via link "?ver=1" (visualização, sem editar)
+  somenteLeitura: false, // true quando entrou por um link de visualização
   syncStatus: 'local',   // 'local' | 'conectando' | 'online' | 'offline'
-  menuAberto: false      // menu "⋮ Mais opções" (compartilhar/backup/evento)
+  menuAberto: false,     // menu "⋮ Mais opções" (backup/evento)
+  linkEdicaoId: null,        // id do link atual de colaborar (só quem gerencia o evento vê)
+  linkVisualizacaoId: null   // id do link atual de visualizar
 };
 
 function toggleSettings(){
@@ -103,23 +105,25 @@ function restaurarEstado(){
 }
 
 // ---- Colaboração online (Firebase Realtime Database) ----
-// Criação de evento agora acontece no portal.js (login → aprovação → "Criar evento").
-// Este arquivo só entra num evento já existente (via ?evento=ID), sincroniza os dados
-// em tempo real, e mostra quem é o dono pra liberar os botões de "excluir"/"voltar".
+// Criação de evento acontece no portal.js (login → aprovação → "Criar evento").
+// Cada evento tem DOIS links independentes: um pra colaborar e outro só pra
+// visualizar. Cada link é um "apelido" secreto (/links/{id}) que aponta pro
+// evento real — assim dá pra renovar um sem mexer no outro.
 let firebaseAuthPronto = false;
 let syncRef = null;
 let syncTimer = null;
 let ultimoEnviadoJSON = null; // usado p/ ignorar o "eco" do nosso próprio envio
 let ultimoConteudoEnviado = null; // snapshot (sem timestamp) do último envio — evita reenviar dado igual
+let linkInvalido = false;
 
 function lerParamsURL(){
   const p = new URLSearchParams(location.search);
-  return { evento: p.get('evento'), ver: p.get('ver') === '1' };
+  return { evento: p.get('evento'), l: p.get('l') };
 }
 
 function iniciarFirebase(){
-  const { evento } = lerParamsURL();
-  if(!evento) return; // sem link de evento: quem cuida da tela é o portal.js
+  const { evento, l } = lerParamsURL();
+  if(!evento && !l) return; // nem link nem evento direto: quem cuida da tela é o portal.js
   if(typeof firebase === 'undefined' || typeof db === 'undefined'){
     console.warn('Firebase não carregado — o app segue funcionando 100% offline neste aparelho.');
     return;
@@ -132,10 +136,25 @@ function iniciarFirebase(){
       return;
     }
     firebaseAuthPronto = true;
-    const { evento, ver } = lerParamsURL();
-    state.somenteLeitura = ver;
-    if(evento && state.eventoId !== evento) conectarEvento(evento);
-    else render();
+    if(state.eventoId) { render(); return; } // já conectado, não repete
+    if(l) resolverLinkCompartilhado(l);
+    else conectarEvento(evento, {somenteLeitura:false});
+  });
+}
+
+// Resolve um link de convite (?l=ID) descobrindo a qual evento e em qual modo ele dá acesso.
+function resolverLinkCompartilhado(linkId){
+  db.ref('links/' + linkId).get().then(snap=>{
+    const info = snap.val();
+    if(!info || !info.eventoId){
+      linkInvalido = true;
+      render();
+      return;
+    }
+    conectarEvento(info.eventoId, {somenteLeitura: info.modo === 'ver'});
+  }).catch(()=>{
+    linkInvalido = true;
+    render();
   });
 }
 
@@ -150,8 +169,10 @@ function snapshotAtual(){
   };
 }
 
-function conectarEvento(id){
+function conectarEvento(id, opts){
+  opts = opts || {};
   state.eventoId = id;
+  state.somenteLeitura = !!opts.somenteLeitura;
   state.syncStatus = 'conectando';
   if(syncRef) syncRef.off();
   syncRef = db.ref('eventos/' + id + '/dados');
@@ -164,6 +185,7 @@ function conectarEvento(id){
       render();
       return;
     }
+    carregarLinksDoEvento();
     render();
   }).catch(()=>{});
 
@@ -188,15 +210,47 @@ function conectarEvento(id){
     render();
   });
 
-  atualizarURLComEvento(id);
   render();
 }
 
-function atualizarURLComEvento(id){
-  const url = new URL(location.href);
-  url.searchParams.set('evento', id);
-  if(state.somenteLeitura) url.searchParams.set('ver','1'); else url.searchParams.delete('ver');
-  history.replaceState(null, '', url.toString());
+// Busca os IDs dos links (colaborar/visualizar) pra quem tem permissão de gerenciar o evento.
+// Ficam guardados em meusEventos (dono) ou todosEventos (admin) — nunca dentro de "meta",
+// que é lido por qualquer colaborador; assim quem não é dono/admin não descobre os links atuais.
+function carregarLinksDoEvento(){
+  const user = firebase.auth().currentUser;
+  if(!user || !state.eventoMeta) return;
+  const caminho = souDonoDoEvento() ? ('meusEventos/' + state.eventoMeta.donoUid + '/' + state.eventoId)
+    : (user.email === ORGANIZADOR_EMAIL ? ('todosEventos/' + state.eventoId) : null);
+  if(!caminho) return;
+  db.ref(caminho).get().then(snap=>{
+    const info = snap.val();
+    if(info && info.linkEdicaoId && info.linkVisualizacaoId){
+      state.linkEdicaoId = info.linkEdicaoId;
+      state.linkVisualizacaoId = info.linkVisualizacaoId;
+      render();
+    } else if(podeExcluirEvento()){
+      // Evento criado antes dos links independentes existirem — gera agora.
+      criarLinksParaEventoExistente();
+    }
+  }).catch(()=>{});
+}
+
+function criarLinksParaEventoExistente(){
+  const donoUid = state.eventoMeta && state.eventoMeta.donoUid;
+  const linkEdicaoId = gerarIdEvento();
+  const linkVisualizacaoId = gerarIdEvento();
+  const updates = {};
+  updates['links/' + linkEdicaoId] = { eventoId: state.eventoId, modo: 'editar' };
+  updates['links/' + linkVisualizacaoId] = { eventoId: state.eventoId, modo: 'ver' };
+  if(donoUid) updates['meusEventos/' + donoUid + '/' + state.eventoId + '/linkEdicaoId'] = linkEdicaoId;
+  if(donoUid) updates['meusEventos/' + donoUid + '/' + state.eventoId + '/linkVisualizacaoId'] = linkVisualizacaoId;
+  updates['todosEventos/' + state.eventoId + '/linkEdicaoId'] = linkEdicaoId;
+  updates['todosEventos/' + state.eventoId + '/linkVisualizacaoId'] = linkVisualizacaoId;
+  db.ref().update(updates).then(()=>{
+    state.linkEdicaoId = linkEdicaoId;
+    state.linkVisualizacaoId = linkVisualizacaoId;
+    render();
+  }).catch(()=>{});
 }
 
 function gerarIdEvento(){
@@ -237,16 +291,45 @@ function excluirEventoAtual(){
   if(!podeExcluirEvento()) return;
   if(!confirm('Excluir este evento agora pra todo mundo? Não dá pra desfazer.')) return;
   const donoUid = state.eventoMeta && state.eventoMeta.donoUid;
-  const updates = {};
-  updates['eventos/' + state.eventoId + '/dados'] = null;
-  updates['eventos/' + state.eventoId + '/meta'] = null;
-  updates['todosEventos/' + state.eventoId] = null;
-  if(donoUid) updates['meusEventos/' + donoUid + '/' + state.eventoId] = null;
-  db.ref().update(updates).then(()=>{
+  const passo1 = {};
+  passo1['eventos/' + state.eventoId + '/dados'] = null;
+  passo1['todosEventos/' + state.eventoId] = null;
+  if(donoUid) passo1['meusEventos/' + donoUid + '/' + state.eventoId] = null;
+  if(state.linkEdicaoId) passo1['links/' + state.linkEdicaoId] = null;
+  if(state.linkVisualizacaoId) passo1['links/' + state.linkVisualizacaoId] = null;
+  db.ref().update(passo1).then(()=>{
+    return db.ref('eventos/' + state.eventoId + '/meta').remove();
+  }).then(()=>{
     voltarParaMeusEventos();
   }).catch(err=>{
     alert('Não foi possível excluir o evento: ' + err.message + '\n\nConfira se as regras do Realtime Database publicadas são as mais recentes.');
   });
+}
+
+// Cria um novo link (colaborar ou visualizar) e desativa o anterior, sem mexer no outro tipo.
+function renovarLink(tipo){
+  if(!podeExcluirEvento()) return;
+  const rotulo = tipo === 'editar' ? 'colaborar' : 'visualizar';
+  if(!confirm(`Isso cria um link novo de ${rotulo} e desativa o antigo — quem só tinha o link anterior perde o acesso. Continuar?`)) return;
+  const donoUid = state.eventoMeta && state.eventoMeta.donoUid;
+  const antigoId = tipo === 'editar' ? state.linkEdicaoId : state.linkVisualizacaoId;
+  const novoId = gerarIdEvento();
+  const campo = tipo === 'editar' ? 'linkEdicaoId' : 'linkVisualizacaoId';
+  const updates = {};
+  updates['links/' + novoId] = { eventoId: state.eventoId, modo: tipo };
+  if(antigoId) updates['links/' + antigoId] = null;
+  if(donoUid) updates['meusEventos/' + donoUid + '/' + state.eventoId + '/' + campo] = novoId;
+  updates['todosEventos/' + state.eventoId + '/' + campo] = novoId;
+  db.ref().update(updates).then(()=>{
+    if(tipo==='editar') state.linkEdicaoId = novoId; else state.linkVisualizacaoId = novoId;
+    render();
+    copiarTexto(linkColaborar_ouVisualizar(tipo), `Link de ${rotulo} renovado e copiado! O antigo parou de funcionar.`);
+  }).catch(err=>{
+    alert('Não foi possível renovar o link: ' + err.message);
+  });
+}
+function linkColaborar_ouVisualizar(tipo){
+  return tipo==='editar' ? linkColaborar() : linkVisualizar();
 }
 
 function enviarEstadoParaFirebase(){
@@ -262,12 +345,11 @@ function enviarEstadoParaFirebase(){
   }, 400);
 }
 
-function linkAtual(){ return location.href; }
-
-function linkSomenteLeitura(){
-  const url = new URL(location.href);
-  url.searchParams.set('ver','1');
-  return url.toString();
+function linkColaborar(){
+  return state.linkEdicaoId ? (location.origin + location.pathname + '?l=' + state.linkEdicaoId) : '';
+}
+function linkVisualizar(){
+  return state.linkVisualizacaoId ? (location.origin + location.pathname + '?l=' + state.linkVisualizacaoId) : '';
 }
 
 function copiarTexto(texto, mensagem){
@@ -277,8 +359,8 @@ function copiarTexto(texto, mensagem){
     prompt('Copie o link abaixo:', texto);
   });
 }
-function copiarLink(){ copiarTexto(linkAtual(), 'Link copiado! Quem abrir pode editar junto com você.'); }
-function copiarLinkVisualizacao(){ copiarTexto(linkSomenteLeitura(), 'Link de visualização copiado!'); }
+function copiarLink(){ copiarTexto(linkColaborar(), 'Link copiado! Quem abrir pode editar junto com você.'); }
+function copiarLinkVisualizacao(){ copiarTexto(linkVisualizar(), 'Link de visualização copiado!'); }
 
 function alternarMenuOpcoes(){
   state.menuAberto = !state.menuAberto;
@@ -296,7 +378,7 @@ function textoRelatorioWhatsApp(){
     });
     txt += `\n`;
   });
-  if(state.eventoId) txt += `Acompanhe e colabore aqui: ${linkAtual()}\n`;
+  if(state.linkVisualizacaoId) txt += `Acompanhe e colabore aqui: ${linkVisualizar()}\n`;
   txt += `Organizado por ${ORGANIZADOR.nome} · ${ORGANIZADOR.telefone}`;
   return txt;
 }
@@ -305,7 +387,7 @@ function enviarRelatorioWhatsApp(){
 }
 function enviarLinkVisualizacaoWhatsApp(){
   const nome = state.eventoMeta && state.eventoMeta.nomeEvento ? state.eventoMeta.nomeEvento : 'Churrasco Coletivo';
-  const txt = `🔥 *${nome}*\nAcompanhe em tempo real quem já trouxe o quê:\n${linkSomenteLeitura()}`;
+  const txt = `🔥 *${nome}*\nAcompanhe em tempo real quem já trouxe o quê:\n${linkVisualizar()}`;
   window.open('https://wa.me/?text=' + encodeURIComponent(txt), '_blank');
 }
 
@@ -511,7 +593,7 @@ function ajustarFonte(dir){
 }
 
 const ORGANIZADOR = { nome:'Ailton Oliveira', telefone:'(11) 91531-4650' };
-const APP_VERSION = 'v0.17';
+const APP_VERSION = 'v0.18';
 
 function fmt(v,u){ const casas = (u==='un'||u==='latas')?0:1; return v.toFixed(casas).replace('.',','); }
 
@@ -722,6 +804,22 @@ function selecionarContribuidorPorNome(itemNome, nomeDigitado){
 function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
 function render(){
+  if(linkInvalido){
+    document.getElementById('app').innerHTML = `
+      <div class="hero"><div class="hero-inner">
+        <div class="eyebrow disp">🔥 CHURRASCO COLETIVO</div>
+        <h1 class="disp">Link inválido</h1>
+      </div></div>
+      <div class="wrap">
+        <section class="card">
+          <p>Esse link não existe mais — pode ter sido renovado ou o evento já foi excluído.</p>
+          <p style="font-size:0.8125rem;color:var(--muted);">Peça um link novo pra quem organizou o evento.</p>
+          <button class="btn-flame" style="width:100%;margin-top:10px;" onclick="location.href=location.pathname">🏠 Ir para o início</button>
+        </section>
+      </div>
+    `;
+    return;
+  }
   const adultosEq = state.convidados.filter(c=>c.tipo!=='crianca').length;
   const adultos = state.convidados.filter(c=>c.tipo==='adulto').length;
   const adolescentes = state.convidados.filter(c=>c.tipo==='adolescente').length;
@@ -873,33 +971,40 @@ function render(){
     </p>
   ` : '';
 
+  // Só quem gerencia o evento (dono/admin) vê os links de verdade — cada um em seu próprio cartão,
+  // com um botão de ação e outro de renovar (que invalida só aquele link, sem afetar o outro).
+  const cardLinkHTML = (titulo, icone, descricao, link, corBtn, temAcao, onCopiar, onWhats, tipoRenovar) => `
+    <div style="background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:14px;margin-top:10px;">
+      <div style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:0.9375rem;">${icone} ${titulo}</div>
+      <p style="font-size:0.75rem;color:var(--muted);margin:4px 0 10px;">${descricao}</p>
+      ${link ? `
+        <input type="text" readonly value="${esc(link)}" style="width:100%;margin-bottom:8px;" onclick="this.select()">
+        <div class="row">
+          <button class="btn-primary" style="flex:1 1 auto;" onclick="${onCopiar}">📋 Copiar</button>
+          <button class="btn-ghost" style="flex:1 1 auto;" onclick="${onWhats}">📲 WhatsApp</button>
+        </div>
+        ${podeExcluir ? `<button class="btn-ghost" style="width:100%;margin-top:8px;font-size:0.75rem;" onclick="renovarLink('${tipoRenovar}')">🔄 Renovar (desativa o link atual)</button>` : ''}
+      ` : `<p style="font-size:0.75rem;color:#7a6d60;">Carregando link…</p>`}
+    </div>
+  `;
+
   const shareHTML = `
     <section class="card no-print">
       <div class="sec-title disp">🔗 COLABORAR ONLINE</div>
       <p style="font-size:0.75rem;color:var(--flame);margin-top:-6px;font-weight:700;">${papelLabel}</p>
       ${infoEventoHTML}
       ${statusLabel ? `<p style="font-size:0.8125rem;color:var(--muted);margin-top:-4px;">${statusLabel}</p>` : ''}
-      <div class="row">
-        <input type="text" readonly value="${esc(linkAtual())}" style="flex:1 1 220px;" onclick="this.select()">
-        <button class="btn-primary" onclick="copiarLink()">Copiar link</button>
-      </div>
 
-      <button class="settings-toggle no-print ${state.menuAberto?'open':''}" style="margin-top:10px;padding:8px 0 2px;" onclick="alternarMenuOpcoes()">
+      ${(podeExcluir && !state.somenteLeitura) ? `
+        ${cardLinkHTML('Link para colaborar', '✏️', 'Quem abre este link edita o evento junto com você: adiciona convidados, itens e contribuições.', linkColaborar(), 'primary', true, 'copiarLink()', 'enviarRelatorioWhatsApp()', 'editar')}
+        ${cardLinkHTML('Link para visualizar', '👁️', 'Quem abre este link só acompanha em tempo real, sem poder mexer em nada. Bom pra compartilhar mais largamente.', linkVisualizar(), 'ghost', true, 'copiarLinkVisualizacao()', 'enviarLinkVisualizacaoWhatsApp()', 'ver')}
+      ` : ''}
+
+      <button class="settings-toggle no-print ${state.menuAberto?'open':''}" style="margin-top:14px;padding:8px 0 2px;" onclick="alternarMenuOpcoes()">
         ⋮ Mais opções <span class="chev">▾</span>
       </button>
 
       <div class="settings-bar no-print ${state.menuAberto?'open':''}" style="flex-direction:column;align-items:stretch;gap:14px;">
-        ${!state.somenteLeitura ? `
-        <div>
-          <span class="settings-label">Convidar & compartilhar</span>
-          <div class="row" style="margin-top:6px;">
-            <button class="btn-ghost" style="flex:1 1 auto;" onclick="copiarLinkVisualizacao()">👁 Copiar link só p/ visualizar</button>
-            <button class="btn-ghost" style="flex:1 1 auto;" onclick="enviarRelatorioWhatsApp()">📲 Relatório no WhatsApp</button>
-            <button class="btn-ghost" style="flex:1 1 auto;" onclick="enviarLinkVisualizacaoWhatsApp()">📲 Link de visualizar no WhatsApp</button>
-          </div>
-          <p style="font-size:0.75rem;color:#7a6d60;margin:6px 0 0;">Quem abre o link de cima edita junto com você. O de "visualizar" só mostra, sem deixar mexer — bom pra compartilhar mais largamente.</p>
-        </div>
-        ` : ''}
         ${souDono ? `
         <div>
           <span class="settings-label">Backup neste aparelho (só o dono vê)</span>
@@ -1052,7 +1157,7 @@ function render(){
 
 aplicarTema();
 aplicarFonte();
-if(lerParamsURL().evento){
+if(lerParamsURL().evento || lerParamsURL().l){
   restaurarEstado(); // cache local, útil se a conexão cair no meio da edição
   render();
 }

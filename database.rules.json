@@ -42,6 +42,13 @@
       }
     },
 
+    "links": {
+      "$linkId": {
+        ".read": "auth != null",
+        ".write": "auth != null && ( auth.token.email == 'ailtonito@gmail.com' || (!data.exists() && newData.exists() && root.child('eventos').child(newData.child('eventoId').val()).child('meta').child('donoUid').val() == auth.uid) || (data.exists() && root.child('eventos').child(data.child('eventoId').val()).child('meta').child('donoUid').val() == auth.uid) )"
+      }
+    },
+
     ".read": false,
     ".write": false
   }

@@ -2,7 +2,14 @@
 
 Formato: `vMAJOR.MINOR` (enquanto o projeto é pré-lançamento, só sobe o MINOR a cada atualização entregue). O número exibido no rodapé do app (`APP_VERSION` em `app.js`) sempre reflete a versão mais recente desta lista.
 
-## v0.17 — atual
+## v0.18 — atual ⚠️ QUEBRA LINKS ANTIGOS
+- **Links de colaborar e visualizar agora são independentes.** Antes os dois eram derivados do mesmo ID do evento (`?evento=X` e `?evento=X&ver=1`), então não dava pra revogar um sem quebrar o outro. Agora cada um é um link secreto próprio (`?l=...`), guardado num índice separado (`/links/{id}`) que aponta pro evento real.
+- **Renovar link** — dono ou admin pode gerar um link novo de colaborar ou de visualizar a qualquer momento; o link antigo daquele tipo específico para de funcionar na hora, sem afetar o outro.
+- **Cartões de link redesenhados** — "COLABORAR ONLINE" agora mostra dois blocos separados e didáticos (✏️ Link para colaborar / 👁️ Link para visualizar), cada um com seu botão de copiar, WhatsApp e renovar.
+- **Eventos criados antes dessa versão** ganham os dois links automaticamente na primeira vez que o dono ou o admin abrirem o evento.
+- ⚠️ **Importante:** links antigos (`?evento=X` e `?evento=X&ver=1`) que você já tinha compartilhado com convidados **param de funcionar**. Será preciso gerar e reenviar os links novos.
+
+## v0.17
 - **Painel "Gerenciar usuários"** no admin: lista todo mundo (ativo, suspenso, recusado), com opção de suspender/reativar acesso e excluir cadastro. Excluir cadastro remove o acesso ao app, mas não apaga a conta de login (isso só dá pra fazer manualmente no Firebase Console → Authentication).
 - **Contribuições liberadas mesmo com item completo** — antes, se a carne já batesse a meta, não dava pra adicionar mais. Agora qualquer item aceita contribuição extra a qualquer momento, e mostra "+X extra" quando passa do necessário.
 - **Removido o aviso de "rascunho local"** da tela do evento — fazia sentido só na era 100% offline; hoje o evento já nasce online, então virou um cache invisível de segurança, sem precisar aparecer na tela.

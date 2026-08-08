@@ -22,7 +22,8 @@ function escPortal(s){
 }
 
 function iniciarPortal(){
-  if(lerParamsURL().evento) return; // quem tem link de evento não passa pelo portal
+  const p = lerParamsURL();
+  if(p.evento || p.l) return; // quem tem link de evento ou de convite não passa pelo portal
   if(typeof firebase === 'undefined' || typeof db === 'undefined'){
     document.getElementById('app').innerHTML = '<div class="wrap"><p style="padding:60px 0;text-align:center;color:var(--muted)">Firebase não carregado — confira sua conexão.</p></div>';
     return;
@@ -110,19 +111,22 @@ function limparEventosVencidosDaLista(lista, uidForcado){
     if(!ev.dataEvento) return;
     const vencimento = new Date(ev.dataEvento + 'T00:00:00').getTime() + UM_DIA;
     if(AGORA > vencimento){
-      excluirEventoPortal(ev.id, ev.donoUid || uidForcado, {silencioso:true});
+      excluirEventoPortal(ev.id, ev.donoUid || uidForcado, {silencioso:true, linkEdicaoId: ev.linkEdicaoId, linkVisualizacaoId: ev.linkVisualizacaoId});
     }
   });
 }
 
 function excluirEventoPortal(eventoId, donoUid, opts){
   opts = opts || {};
-  const updates = {};
-  updates['eventos/' + eventoId + '/dados'] = null;
-  updates['eventos/' + eventoId + '/meta'] = null;
-  updates['todosEventos/' + eventoId] = null;
-  if(donoUid) updates['meusEventos/' + donoUid + '/' + eventoId] = null;
-  return db.ref().update(updates).catch(err=>{
+  const passo1 = {};
+  passo1['eventos/' + eventoId + '/dados'] = null;
+  passo1['todosEventos/' + eventoId] = null;
+  if(donoUid) passo1['meusEventos/' + donoUid + '/' + eventoId] = null;
+  if(opts.linkEdicaoId) passo1['links/' + opts.linkEdicaoId] = null;
+  if(opts.linkVisualizacaoId) passo1['links/' + opts.linkVisualizacaoId] = null;
+  return db.ref().update(passo1).then(()=>{
+    return db.ref('eventos/' + eventoId + '/meta').remove();
+  }).catch(err=>{
     console.warn('Falha ao excluir evento', err);
     if(!opts.silencioso) alert('Não foi possível excluir o evento: ' + err.message + '\n\nConfira se as regras do Realtime Database publicadas são as mais recentes.');
     throw err;
@@ -218,11 +222,15 @@ function criarEventoNovo(){
   if(!data){ portalState.mensagem = 'Escolha a data em que o evento vai acontecer.'; renderPortal(); return; }
   const user = firebase.auth().currentUser;
   const id = gerarIdEvento();
+  const linkEdicaoId = gerarIdEvento();
+  const linkVisualizacaoId = gerarIdEvento();
   const meta = { donoUid: user.uid, donoEmail: user.email, nomeEvento: nome, dataEvento: data, criadoEm: Date.now() };
   const updates = {};
   updates['eventos/' + id + '/meta'] = meta;
-  updates['meusEventos/' + user.uid + '/' + id] = { nomeEvento: nome, dataEvento: data, criadoEm: meta.criadoEm };
-  updates['todosEventos/' + id] = meta;
+  updates['meusEventos/' + user.uid + '/' + id] = { nomeEvento: nome, dataEvento: data, criadoEm: meta.criadoEm, linkEdicaoId, linkVisualizacaoId };
+  updates['todosEventos/' + id] = { ...meta, linkEdicaoId, linkVisualizacaoId };
+  updates['links/' + linkEdicaoId] = { eventoId: id, modo: 'editar' };
+  updates['links/' + linkVisualizacaoId] = { eventoId: id, modo: 'ver' };
   db.ref().update(updates).then(()=>{
     location.href = location.pathname + '?evento=' + id;
   }).catch(err=>{
@@ -231,31 +239,31 @@ function criarEventoNovo(){
   });
 }
 function abrirEvento(id){ location.href = location.pathname + '?evento=' + id; }
-function copiarLinkPortal(id, somenteVer){
-  const url = location.origin + location.pathname + '?evento=' + id + (somenteVer ? '&ver=1' : '');
+function copiarLinkPortal(linkId){
+  if(!linkId){ alert('Esse link ainda não foi gerado — abra o evento uma vez pra criar os links.'); return; }
+  const url = location.origin + location.pathname + '?l=' + linkId;
   navigator.clipboard.writeText(url).then(()=> alert('Link copiado!')).catch(()=> prompt('Copie:', url));
 }
-function excluirMeuEvento(id){
+function excluirMeuEvento(id, linkEdicaoId, linkVisualizacaoId){
   if(!confirm('Excluir este evento agora? Não dá pra desfazer.')) return;
-  excluirEventoPortal(id, firebase.auth().currentUser.uid).catch(()=>{});
+  excluirEventoPortal(id, firebase.auth().currentUser.uid, {linkEdicaoId, linkVisualizacaoId}).catch(()=>{});
 }
-function excluirEventoAdminPortal(id, donoUid){
+function excluirEventoAdminPortal(id, donoUid, linkEdicaoId, linkVisualizacaoId){
   if(!confirm('Excluir este evento agora (como admin)? Não dá pra desfazer.')) return;
-  excluirEventoPortal(id, donoUid).catch(()=>{});
+  excluirEventoPortal(id, donoUid, {linkEdicaoId, linkVisualizacaoId}).catch(()=>{});
 }
 
 function reivindicarLink(){
   const bruto = (document.getElementById('input-reivindicar-link').value || '').trim();
   if(!bruto){ alert('Cole o link ou o código que você recebeu.'); return; }
-  let id = null, ver = false;
+  let id = null;
   try{
     const url = new URL(bruto.includes('://') ? bruto : 'https://x.com/?' + bruto.replace(/^\?/,''));
-    id = url.searchParams.get('evento');
-    ver = url.searchParams.get('ver') === '1';
+    id = url.searchParams.get('l');
   }catch(e){ /* não é uma URL válida, tratamos como código puro abaixo */ }
-  if(!id) id = bruto.replace(/[^a-z0-9]/gi,''); // sobrou só o código, sem link
+  if(!id) id = bruto.replace(/[^a-zA-Z0-9]/g,''); // sobrou só o código, sem link
   if(!id){ alert('Não consegui reconhecer esse link/código. Confira e tente de novo.'); return; }
-  location.href = location.pathname + '?evento=' + id + (ver ? '&ver=1' : '');
+  location.href = location.pathname + '?l=' + id;
 }
 
 // ---- telas ----
@@ -408,9 +416,9 @@ function telaDashboard(){
             </div>
             <div class="row" style="margin-top:8px;">
               <button class="btn-primary" onclick="abrirEvento('${ev.id}')">Abrir / editar</button>
-              <button class="btn-ghost" onclick="copiarLinkPortal('${ev.id}', false)">Copiar link colaborar</button>
-              <button class="btn-ghost" onclick="copiarLinkPortal('${ev.id}', true)">Copiar link visualizar</button>
-              <button class="btn-ghost" style="color:var(--bad);" onclick="excluirMeuEvento('${ev.id}')">Excluir agora</button>
+              <button class="btn-ghost" onclick="copiarLinkPortal('${ev.linkEdicaoId||''}')">Copiar link colaborar</button>
+              <button class="btn-ghost" onclick="copiarLinkPortal('${ev.linkVisualizacaoId||''}')">Copiar link visualizar</button>
+              <button class="btn-ghost" style="color:var(--bad);" onclick="excluirMeuEvento('${ev.id}','${ev.linkEdicaoId||''}','${ev.linkVisualizacaoId||''}')">Excluir agora</button>
             </div>
           </div>
         `).join('')}
@@ -476,9 +484,9 @@ function telaAdmin(){
             </div>
             <div class="row" style="margin-top:8px;">
               <button class="btn-primary" onclick="abrirEvento('${ev.id}')">Abrir</button>
-              <button class="btn-ghost" onclick="copiarLinkPortal('${ev.id}', false)">Copiar link colaborar</button>
-              <button class="btn-ghost" onclick="copiarLinkPortal('${ev.id}', true)">Copiar link visualizar</button>
-              <button class="btn-ghost" style="color:var(--bad);" onclick="excluirEventoAdminPortal('${ev.id}','${ev.donoUid}')">Excluir agora</button>
+              <button class="btn-ghost" onclick="copiarLinkPortal('${ev.linkEdicaoId||''}')">Copiar link colaborar</button>
+              <button class="btn-ghost" onclick="copiarLinkPortal('${ev.linkVisualizacaoId||''}')">Copiar link visualizar</button>
+              <button class="btn-ghost" style="color:var(--bad);" onclick="excluirEventoAdminPortal('${ev.id}','${ev.donoUid}','${ev.linkEdicaoId||''}','${ev.linkVisualizacaoId||''}')">Excluir agora</button>
             </div>
           </div>
         `).join('')}
