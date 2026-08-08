@@ -266,6 +266,29 @@ function telaLogin(){
         `}
       </section>
       <p style="text-align:center;font-size:0.75rem;color:#7a6d60;">Recebeu um link de evento? Abra ele direto — não precisa entrar por aqui.</p>
+
+      <div class="feature-grid">
+        <div class="feature-card">
+          <span class="feature-icon">🤝</span>
+          <div class="feature-title">Colabore em tempo real</div>
+          <div class="feature-desc">Convide quem quiser — cada contribuição aparece na hora, no celular de todo mundo.</div>
+        </div>
+        <div class="feature-card">
+          <span class="feature-icon">🔐</span>
+          <div class="feature-title">Você controla o acesso</div>
+          <div class="feature-desc">Um link pra quem vai editar, outro só pra quem quer acompanhar — sem bagunça na lista.</div>
+        </div>
+        <div class="feature-card">
+          <span class="feature-icon">📲</span>
+          <div class="feature-title">Direto no WhatsApp</div>
+          <div class="feature-desc">Mande o link do evento ou o relatório pronto sem sair da conversa do grupo.</div>
+        </div>
+        <div class="feature-card">
+          <span class="feature-icon">🗓️</span>
+          <div class="feature-title">Some sozinho depois</div>
+          <div class="feature-desc">Marque a data do evento — ele se apaga automaticamente no dia seguinte, sem lixo acumulado.</div>
+        </div>
+      </div>
     </div>
   `;
 }
@@ -291,6 +314,18 @@ function telaAguardando(){
   `;
 }
 
+function cardCriarEvento(){
+  return `
+      <section class="card">
+        <div class="sec-title disp">🆕 CRIAR EVENTO</div>
+        <input type="text" placeholder="Nome do evento (ex: Churrasco de aniversário)" value="${escPortal(portalState.novoEventoNome)}" style="width:100%;margin-bottom:8px;" oninput="portalState.novoEventoNome=this.value">
+        <input type="date" value="${escPortal(portalState.novoEventoData)}" style="width:100%;margin-bottom:8px;" oninput="portalState.novoEventoData=this.value">
+        ${portalState.mensagem ? `<p style="color:var(--bad);font-size:0.8125rem;">${escPortal(portalState.mensagem)}</p>` : ''}
+        <button class="btn-flame" onclick="criarEventoNovo()">Criar evento</button>
+      </section>
+  `;
+}
+
 function telaDashboard(){
   const eventos = portalState.meusEventosLista.slice().sort((a,b)=> (a.dataEvento||'').localeCompare(b.dataEvento||''));
   return `
@@ -300,13 +335,7 @@ function telaDashboard(){
       <p>Seus eventos ficam guardados aqui — cada um some sozinho 1 dia depois da data marcada.</p>
     </div></div>
     <div class="wrap">
-      <section class="card">
-        <div class="sec-title disp">🆕 CRIAR EVENTO</div>
-        <input type="text" placeholder="Nome do evento (ex: Churrasco de aniversário)" value="${escPortal(portalState.novoEventoNome)}" style="width:100%;margin-bottom:8px;" oninput="portalState.novoEventoNome=this.value">
-        <input type="date" value="${escPortal(portalState.novoEventoData)}" style="width:100%;margin-bottom:8px;" oninput="portalState.novoEventoData=this.value">
-        ${portalState.mensagem ? `<p style="color:var(--bad);font-size:0.8125rem;">${escPortal(portalState.mensagem)}</p>` : ''}
-        <button class="btn-flame" onclick="criarEventoNovo()">Criar evento</button>
-      </section>
+      ${cardCriarEvento()}
 
       <section class="card">
         <div class="sec-title disp">📋 MEUS EVENTOS</div>
@@ -354,6 +383,8 @@ function telaAdmin(){
         `).join('')}
       </section>
 
+      ${cardCriarEvento()}
+
       <section class="card">
         <div class="sec-title disp">📋 TODOS OS EVENTOS</div>
         ${eventos.length === 0 ? `<p style="color:var(--muted);font-size:0.875rem;">Nenhum evento criado ainda.</p>` : eventos.map(ev => `
@@ -364,6 +395,8 @@ function telaAdmin(){
             </div>
             <div class="row" style="margin-top:8px;">
               <button class="btn-primary" onclick="abrirEvento('${ev.id}')">Abrir</button>
+              <button class="btn-ghost" onclick="copiarLinkPortal('${ev.id}', false)">Copiar link colaborar</button>
+              <button class="btn-ghost" onclick="copiarLinkPortal('${ev.id}', true)">Copiar link visualizar</button>
               <button class="btn-ghost" style="color:var(--bad);" onclick="excluirEventoAdminPortal('${ev.id}','${ev.donoUid}')">Excluir agora</button>
             </div>
           </div>

@@ -36,6 +36,7 @@ let state = {
   contributions:{}, // itemNome -> [{id,guestId,qtd,obs}]
   draft:{}, // itemNome -> {guestId, qtd, obs}
   customItems:[], // {nome, unidade, necessario, categoria}
+  itensRemovidos:[], // nomes de itens PADRÃO (não custom) que o dono escondeu deste evento
   customForm:{nome:'', unidade:'kg', qtd:'', categoria:'Carnes'},
   proporcao: 1, // multiplicador global aplicado aos itens calculados por fórmula
   bulkText:'', bulkCategoria:'adulto',
@@ -48,7 +49,8 @@ let state = {
   eventoId: null,        // id do evento compartilhado (null = ainda só local neste aparelho)
   eventoMeta: null,      // {donoUid, donoEmail, nomeEvento, dataEvento, criadoEm}
   somenteLeitura: false, // true quando aberto via link "?ver=1" (visualização, sem editar)
-  syncStatus: 'local'    // 'local' | 'conectando' | 'online' | 'offline'
+  syncStatus: 'local',   // 'local' | 'conectando' | 'online' | 'offline'
+  menuAberto: false      // menu "⋮ Mais opções" (compartilhar/backup/evento)
 };
 
 function toggleSettings(){
@@ -67,6 +69,7 @@ function persistir(){
       calculado: state.calculado,
       contributions: state.contributions,
       customItems: state.customItems,
+      itensRemovidos: state.itensRemovidos,
       proporcao: state.proporcao,
       savedAt: Date.now()
     };
@@ -91,6 +94,7 @@ function restaurarEstado(){
     state.calculado = !!dados.calculado;
     state.contributions = dados.contributions || {};
     state.customItems = dados.customItems || [];
+    state.itensRemovidos = dados.itensRemovidos || [];
     state.proporcao = dados.proporcao || 1;
     state.savedAt = dados.savedAt;
   }catch(e){
@@ -140,6 +144,7 @@ function snapshotAtual(){
     calculado: state.calculado,
     contributions: state.contributions,
     customItems: state.customItems,
+    itensRemovidos: state.itensRemovidos,
     proporcao: state.proporcao,
     atualizadoEm: Date.now()
   };
@@ -172,6 +177,7 @@ function conectarEvento(id){
         state.calculado = !!dados.calculado;
         state.contributions = dados.contributions || {};
         state.customItems = dados.customItems || [];
+        state.itensRemovidos = dados.itensRemovidos || [];
         state.proporcao = dados.proporcao || 1;
       }
     }
@@ -244,6 +250,11 @@ function copiarTexto(texto, mensagem){
 function copiarLink(){ copiarTexto(linkAtual(), 'Link copiado! Quem abrir pode editar junto com você.'); }
 function copiarLinkVisualizacao(){ copiarTexto(linkSomenteLeitura(), 'Link de visualização copiado!'); }
 
+function alternarMenuOpcoes(){
+  state.menuAberto = !state.menuAberto;
+  render();
+}
+
 function textoRelatorioWhatsApp(){
   const ctx = window.__RELATORIO_CTX || {itensCalc:[], adultos:0, adolescentes:0, criancas:0};
   let txt = `🔥 *CHURRASCO COLETIVO*\n${ctx.adultos} adultos · ${ctx.adolescentes} adolescentes · ${ctx.criancas} crianças\n\n`;
@@ -261,6 +272,11 @@ function textoRelatorioWhatsApp(){
 }
 function enviarRelatorioWhatsApp(){
   window.open('https://wa.me/?text=' + encodeURIComponent(textoRelatorioWhatsApp()), '_blank');
+}
+function enviarLinkVisualizacaoWhatsApp(){
+  const nome = state.eventoMeta && state.eventoMeta.nomeEvento ? state.eventoMeta.nomeEvento : 'Churrasco Coletivo';
+  const txt = `🔥 *${nome}*\nAcompanhe em tempo real quem já trouxe o quê:\n${linkSomenteLeitura()}`;
+  window.open('https://wa.me/?text=' + encodeURIComponent(txt), '_blank');
 }
 
 function tempoRelativo(ms){
@@ -381,6 +397,7 @@ function recomecar(){
   state.calculado = false;
   state.contributions = {};
   state.customItems = [];
+  state.itensRemovidos = [];
   state.proporcao = 1;
   state.savedAt = null;
   render();
@@ -392,6 +409,7 @@ function baixarBackup(){
     calculado: state.calculado,
     contributions: state.contributions,
     customItems: state.customItems,
+    itensRemovidos: state.itensRemovidos,
     proporcao: state.proporcao,
     savedAt: Date.now()
   };
@@ -424,6 +442,7 @@ function restaurarBackup(input){
       state.calculado = !!dados.calculado;
       state.contributions = dados.contributions || {};
       state.customItems = dados.customItems || [];
+      state.itensRemovidos = dados.itensRemovidos || [];
       state.proporcao = dados.proporcao || 1;
       state.savedAt = Date.now();
       render();
@@ -482,10 +501,35 @@ const STATUS = {
 };
 
 function categoriasCompletas(){
-  const cats = CATEGORIAS_BASE.map(c=>({nome:c.nome, itens:[...c.itens, ...state.customItems.filter(i=>i.categoria===c.nome)]}));
+  const removidos = state.itensRemovidos || [];
+  const cats = CATEGORIAS_BASE.map(c=>({
+    nome:c.nome,
+    itens:[...c.itens.filter(i=>!removidos.includes(i.nome)), ...state.customItems.filter(i=>i.categoria===c.nome)]
+  })).filter(c=>c.itens.length>0);
   const outros = state.customItems.filter(i=>!CATEGORIAS_BASE.some(c=>c.nome===i.categoria));
   if(outros.length) cats.push({nome:'Outros itens', itens: outros});
   return cats;
+}
+
+function removerItemPadrao(nome){
+  if(!state.itensRemovidos.includes(nome)) state.itensRemovidos.push(nome);
+  delete state.contributions[nome];
+  render();
+}
+function restaurarItemPadrao(nome){
+  state.itensRemovidos = state.itensRemovidos.filter(n=>n!==nome);
+  render();
+}
+function removerTodosItensPadrao(){
+  if(!confirm('Isso remove TODOS os itens padrão (carnes, bebidas, etc.) deste evento, deixando só os itens que você adicionar manualmente. Continuar?')) return;
+  const todosNomes = CATEGORIAS_BASE.flatMap(c=>c.itens.map(i=>i.nome));
+  state.itensRemovidos = todosNomes;
+  todosNomes.forEach(n=> delete state.contributions[n]);
+  render();
+}
+function restaurarTodosItensPadrao(){
+  state.itensRemovidos = [];
+  render();
 }
 
 function adicionarConvidado(){
@@ -695,7 +739,7 @@ function render(){
         return `<div class="item-row status-${it.status}" style="border-left:3px solid ${s.color};padding-left:10px;">
           <div class="item-head">
             <div>
-              <div style="font-weight:600;font-size:0.875rem;">${esc(it.nome)} ${(it.isCustom && !state.somenteLeitura)?`<button class="no-print btn-ghost" style="padding:2px 6px;font-size:0.625rem;margin-left:6px;" onclick="removerItemCustom('${esc(it.nome)}')">remover</button>`:''}</div>
+              <div style="font-weight:600;font-size:0.875rem;">${esc(it.nome)} ${!state.somenteLeitura ? `<button class="no-print btn-ghost" style="padding:2px 6px;font-size:0.625rem;margin-left:6px;" onclick="${it.isCustom?`removerItemCustom('${esc(it.nome)}')`:`removerItemPadrao('${esc(it.nome)}')`}">remover</button>` : ''}</div>
               <div style="font-size:0.75rem;color:var(--muted);">${fmt(it.atribuido,it.unidade)} de ${fmt(it.necessario,it.unidade)} ${it.unidade}</div>
             </div>
             <span class="status-tag" style="color:${s.color}">${it.status==='parcial' ? 'Faltam '+fmt(it.restante,it.unidade)+' '+it.unidade : s.label}</span>
@@ -735,6 +779,15 @@ function render(){
         <input type="number" min="0" step="0.1" placeholder="Qtd. necessária" style="width:110px;" value="${esc(state.customForm.qtd)}" oninput="state.customForm.qtd=this.value">
         <button class="btn-primary" onclick="adicionarItemCustom()">Adicionar</button>
       </div>
+      ${state.itensRemovidos && state.itensRemovidos.length ? `
+        <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line);">
+          <p style="font-size:0.75rem;color:var(--muted);margin:0 0 6px;">Itens padrão removidos deste evento:</p>
+          <div>${state.itensRemovidos.map(n=>`<span class="chip">${esc(n)} <button onclick="restaurarItemPadrao('${esc(n)}')">↺</button></span>`).join('')}</div>
+          <button class="btn-ghost" style="width:100%;margin-top:8px;font-size:0.75rem;" onclick="restaurarTodosItensPadrao()">↺ Restaurar todos os itens padrão</button>
+        </div>
+      ` : `
+        <button class="btn-ghost" style="width:100%;margin-top:12px;font-size:0.75rem;color:var(--bad);" onclick="removerTodosItensPadrao()">🗑 Remover todos os itens padrão (carnes, bebidas...)</button>
+      `}
     </section>` : '';
 
   const printBtn = itensCalc ? `
@@ -776,18 +829,41 @@ function render(){
         <input type="text" readonly value="${esc(linkAtual())}" style="flex:1 1 220px;" onclick="this.select()">
         <button class="btn-primary" onclick="copiarLink()">Copiar link</button>
       </div>
-      ${!state.somenteLeitura ? `
-      <div class="row" style="margin-top:8px;">
-        <button class="btn-ghost" style="flex:1 1 auto;" onclick="copiarLinkVisualizacao()">👁 Copiar link só p/ visualizar</button>
-        <button class="btn-ghost" style="flex:1 1 auto;" onclick="enviarRelatorioWhatsApp()">📲 Enviar relatório no WhatsApp</button>
+
+      <button class="settings-toggle no-print ${state.menuAberto?'open':''}" style="margin-top:10px;padding:8px 0 2px;" onclick="alternarMenuOpcoes()">
+        ⋮ Mais opções <span class="chev">▾</span>
+      </button>
+
+      <div class="settings-bar no-print ${state.menuAberto?'open':''}" style="flex-direction:column;align-items:stretch;gap:14px;">
+        ${!state.somenteLeitura ? `
+        <div>
+          <span class="settings-label">Convidar & compartilhar</span>
+          <div class="row" style="margin-top:6px;">
+            <button class="btn-ghost" style="flex:1 1 auto;" onclick="copiarLinkVisualizacao()">👁 Copiar link só p/ visualizar</button>
+            <button class="btn-ghost" style="flex:1 1 auto;" onclick="enviarRelatorioWhatsApp()">📲 Relatório no WhatsApp</button>
+            <button class="btn-ghost" style="flex:1 1 auto;" onclick="enviarLinkVisualizacaoWhatsApp()">📲 Link de visualizar no WhatsApp</button>
+          </div>
+          <p style="font-size:0.75rem;color:#7a6d60;margin:6px 0 0;">Quem abre o link de cima edita junto com você. O de "visualizar" só mostra, sem deixar mexer — bom pra compartilhar mais largamente.</p>
+        </div>
+        <div>
+          <span class="settings-label">Backup neste aparelho</span>
+          <div class="row" style="margin-top:6px;">
+            <button class="btn-ghost" style="flex:1 1 auto;" onclick="baixarBackup()" ${state.convidados.length===0?'disabled':''}>⬇️ Baixar backup</button>
+            <button class="btn-ghost" style="flex:1 1 auto;" onclick="abrirRestaurarBackup()">⬆️ Restaurar backup</button>
+            <input type="file" id="input-backup" accept="application/json" style="display:none;" onchange="restaurarBackup(this)">
+          </div>
+        </div>
+        ` : ''}
+        ${souDono ? `
+        <div>
+          <span class="settings-label">Este evento</span>
+          <div class="row" style="margin-top:6px;">
+            <button class="btn-ghost" style="flex:1 1 auto;" onclick="voltarParaMeusEventos()">◀ Meus eventos</button>
+            <button class="btn-ghost" style="flex:1 1 auto;color:var(--bad);" onclick="excluirEventoAtual()">🗑 Excluir agora</button>
+          </div>
+        </div>` : ''}
+        ${state.somenteLeitura ? `<p style="font-size:0.75rem;color:#7a6d60;margin:0;">Você está no modo visualização — dá pra ver tudo em tempo real, mas não editar.</p>` : ''}
       </div>
-      <p style="font-size:0.75rem;color:#7a6d60;margin:8px 0 0;">Quem abrir este link edita junto com você. O link "só visualizar" mostra tudo sem deixar mexer em nada — bom pra compartilhar mais largamente.</p>
-      ` : `<p style="font-size:0.75rem;color:#7a6d60;margin:8px 0 0;">Você está no modo visualização — dá pra ver tudo em tempo real, mas não editar.</p>`}
-      ${souDono ? `
-      <div class="row" style="margin-top:10px;">
-        <button class="btn-ghost" style="flex:1 1 auto;" onclick="voltarParaMeusEventos()">◀ Meus eventos</button>
-        <button class="btn-ghost" style="flex:1 1 auto;color:var(--bad);" onclick="excluirEventoAtual()">🗑 Excluir agora</button>
-      </div>` : ''}
     </section>
   `;
 
@@ -826,11 +902,6 @@ function render(){
       </div>` : ''}
       ${shareHTML}
       ${!state.somenteLeitura ? `
-      <div class="no-print" style="display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px;">
-        <button class="btn-ghost" style="flex:1 1 auto;padding:8px;font-size:0.75rem;" onclick="baixarBackup()" ${state.convidados.length===0?'disabled':''}>⬇️ Baixar backup</button>
-        <button class="btn-ghost" style="flex:1 1 auto;padding:8px;font-size:0.75rem;" onclick="abrirRestaurarBackup()">⬆️ Restaurar backup</button>
-        <input type="file" id="input-backup" accept="application/json" style="display:none;" onchange="restaurarBackup(this)">
-      </div>
       <section class="card no-print">
         <div class="sec-title disp">👥 CONVIDADOS</div>
         <div class="row">

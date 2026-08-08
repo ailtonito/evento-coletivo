@@ -96,6 +96,12 @@
   .counts b{color:var(--text);}
   .dash-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;}
   .dash-item{background:var(--bg);border-radius:10px;padding:10px;border:1px solid var(--line);}
+
+  .feature-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:18px;}
+  .feature-card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px 14px;text-align:left;}
+  .feature-card .feature-icon{font-size:1.75rem;line-height:1;margin-bottom:8px;display:block;}
+  .feature-card .feature-title{font-weight:700;font-size:0.875rem;margin-bottom:4px;color:var(--text);}
+  .feature-card .feature-desc{font-size:0.75rem;color:var(--muted);line-height:1.4;}
   .bar{height:5px;background:#000;border-radius:4px;overflow:hidden;margin:6px 0;}
   .bar>div{height:100%;}
   .item-row{padding:12px 0;border-top:1px solid var(--line);}
