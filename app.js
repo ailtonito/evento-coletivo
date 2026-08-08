@@ -511,7 +511,7 @@ function ajustarFonte(dir){
 }
 
 const ORGANIZADOR = { nome:'Ailton Oliveira', telefone:'(11) 91531-4650' };
-const APP_VERSION = 'v0.16';
+const APP_VERSION = 'v0.17';
 
 function fmt(v,u){ const casas = (u==='un'||u==='latas')?0:1; return v.toFixed(casas).replace('.',','); }
 
@@ -688,11 +688,11 @@ function removerItemCustom(nome){
   render();
 }
 
-function adicionarContribuicao(itemNome, restante){
+function adicionarContribuicao(itemNome){
   const d = state.draft[itemNome];
   if(!d || !d.guestId || !d.qtd) return;
-  const qtd = Math.min(Number(d.qtd), restante);
-  if(qtd<=0) return;
+  const qtd = Number(d.qtd);
+  if(!qtd || qtd<=0) return;
   const id = itemNome+'-'+Date.now();
   if(!state.contributions[itemNome]) state.contributions[itemNome]=[];
   state.contributions[itemNome].push({id, guestId:Number(d.guestId), qtd, obs:(d.obs||'').trim()});
@@ -743,7 +743,7 @@ function render(){
         const atrib = lista.reduce((s,c)=>s+c.qtd,0);
         const st = statusDe(atrib, nec);
         resumo[st] = (resumo[st]||0)+1;
-        return {...it, necessario:nec, atribuido:atrib, restante: Math.max(0, Math.round((nec-atrib)*10)/10), status:st, lista, isCustom: it.necessario!==undefined};
+        return {...it, necessario:nec, atribuido:atrib, restante: Math.max(0, Math.round((nec-atrib)*10)/10), excedente: Math.max(0, Math.round((atrib-nec)*10)/10), status:st, lista, isCustom: it.necessario!==undefined};
       })
     }));
   }
@@ -794,21 +794,21 @@ function render(){
               <div style="font-weight:600;font-size:0.875rem;">${esc(it.nome)} ${!state.somenteLeitura ? `<button class="no-print btn-ghost" style="padding:2px 6px;font-size:0.625rem;margin-left:6px;" onclick="${it.isCustom?`removerItemCustom('${esc(it.nome)}')`:`removerItemPadrao('${esc(it.nome)}')`}">remover</button>` : ''}</div>
               <div style="font-size:0.75rem;color:var(--muted);">${fmt(it.atribuido,it.unidade)} de ${fmt(it.necessario,it.unidade)} ${it.unidade}</div>
             </div>
-            <span class="status-tag" style="color:${s.color}">${it.status==='parcial' ? 'Faltam '+fmt(it.restante,it.unidade)+' '+it.unidade : s.label}</span>
+            <span class="status-tag" style="color:${s.color}">${it.status==='parcial' ? 'Faltam '+fmt(it.restante,it.unidade)+' '+it.unidade : (it.excedente>0 ? s.label+' (+'+fmt(it.excedente,it.unidade)+' '+it.unidade+' extra)' : s.label)}</span>
           </div>
           ${it.lista.length? `<div class="no-print" style="margin-top:8px;">${it.lista.map(c=>{
             const g = colaboradores.find(x=>x.id===c.guestId);
             return `<span class="chip">${esc(g?g.nome:'?')} <span style="color:#8fa876">${fmt(c.qtd,it.unidade)} ${it.unidade}</span>${c.obs?` <span style="color:var(--muted);font-style:italic;">"${esc(c.obs)}"</span>`:''}${state.somenteLeitura?'':` <button onclick="removerContribuicao('${esc(it.nome)}','${c.id}')">✕</button>`}</span>`;
           }).join('')}</div>` : ''}
-          ${(it.restante>0 && !state.somenteLeitura) ? `<div class="contrib-form no-print">
+          ${!state.somenteLeitura ? `<div class="contrib-form no-print">
             <input type="text" list="lista-colaboradores" placeholder="Quem traz? (digite pra buscar)" style="flex:1 1 140px;"
               value="${esc(d.nomeDigitado != null ? d.nomeDigitado : (colaboradores.find(c=>c.id==d.guestId)?.nome || ''))}"
               oninput="selecionarContribuidorPorNome('${esc(it.nome)}', this.value)">
-            <input type="number" min="0" max="${it.restante}" step="${step}" value="${d.qtd}" placeholder="até ${fmt(it.restante,it.unidade)}"
+            <input type="number" min="0" step="${step}" value="${d.qtd}" placeholder="${it.restante>0 ? 'até '+fmt(it.restante,it.unidade) : 'quantidade extra'}"
               onchange="setDraft('${esc(it.nome)}','qtd',this.value)">
             <input type="text" placeholder="obs (ex: picanha)" style="width:110px;" value="${esc(d.obs||'')}"
               oninput="setDraft('${esc(it.nome)}','obs',this.value)">
-            <button class="btn-primary" onclick="adicionarContribuicao('${esc(it.nome)}', ${it.restante})">+</button>
+            <button class="btn-primary" onclick="adicionarContribuicao('${esc(it.nome)}')">+</button>
           </div>` : ''}
         </div>`;
       }).join('')}
@@ -958,11 +958,6 @@ function render(){
     </div>
     <div class="wrap">
       <button class="link-btn no-print" style="margin:14px 0 0;font-size:0.8125rem;" onclick="voltarParaMeusEventos()">🏠 Início</button>
-      ${state.savedAt ? `
-      <div class="save-status no-print">
-        <span>💾 Rascunho salvo neste aparelho ${tempoRelativo(state.savedAt)} · ${expiraEm(state.savedAt)}</span>
-        <button class="link-btn" onclick="recomecar()">Começar do zero</button>
-      </div>` : ''}
       ${shareHTML}
       ${!state.somenteLeitura ? `
       <section class="card no-print">

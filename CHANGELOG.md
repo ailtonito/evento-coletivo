@@ -2,7 +2,13 @@
 
 Formato: `vMAJOR.MINOR` (enquanto o projeto é pré-lançamento, só sobe o MINOR a cada atualização entregue). O número exibido no rodapé do app (`APP_VERSION` em `app.js`) sempre reflete a versão mais recente desta lista.
 
-## v0.16 — atual
+## v0.17 — atual
+- **Painel "Gerenciar usuários"** no admin: lista todo mundo (ativo, suspenso, recusado), com opção de suspender/reativar acesso e excluir cadastro. Excluir cadastro remove o acesso ao app, mas não apaga a conta de login (isso só dá pra fazer manualmente no Firebase Console → Authentication).
+- **Contribuições liberadas mesmo com item completo** — antes, se a carne já batesse a meta, não dava pra adicionar mais. Agora qualquer item aceita contribuição extra a qualquer momento, e mostra "+X extra" quando passa do necessário.
+- **Removido o aviso de "rascunho local"** da tela do evento — fazia sentido só na era 100% offline; hoje o evento já nasce online, então virou um cache invisível de segurança, sem precisar aparecer na tela.
+- Corrigida outra lacuna nas regras do Firebase: admin agora consegue excluir o cadastro de qualquer usuário (antes só o próprio usuário podia apagar seu nome/e-mail).
+
+## v0.16
 - **Corrigido bug crítico**: `render()` disparava `persistir()` (e portanto sincronização com o Firebase) a cada redesenho da tela, criando um loop que redesenhava a página inteira a cada ~400ms — isso derrubava o foco de quem estava digitando (parecia que a caixa de texto "não deixava editar"). Agora `persistir()` só roda quando algo realmente muda, e há uma trava extra que ignora envios com conteúdo idêntico ao último enviado.
 - **Exclusão de evento mais robusta**: caminhos de exclusão explícitos (`meta` e `dados` separados) e erros agora aparecem num alerta, em vez de falhar silenciosamente.
 - **Admin pode excluir qualquer evento** de dentro da própria tela do evento (antes só pela lista do painel).

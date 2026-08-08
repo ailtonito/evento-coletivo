@@ -10,6 +10,7 @@ let portalState = {
   modoAuth: 'entrar',     // 'entrar' | 'criarConta'
   formEmail: '', formSenha: '', formNome: '', erroAuth: '',
   usuariosPendentes: [],
+  todosUsuarios: [],
   meusEventosLista: [],
   todosEventosAdmin: [],
   novoEventoNome: '', novoEventoData: '',
@@ -85,9 +86,9 @@ function escutarMeusEventos(uid){
 function escutarPainelAdmin(){
   db.ref('usuarios').on('value', snap=>{
     const dados = snap.val() || {};
-    portalState.usuariosPendentes = Object.entries(dados)
-      .map(([uid, v]) => ({ uid, ...v }))
-      .filter(u => !u.aprovado && !u.recusado);
+    const todos = Object.entries(dados).map(([uid, v]) => ({ uid, ...v }));
+    portalState.usuariosPendentes = todos.filter(u => !u.aprovado && !u.recusado && !u.suspenso);
+    portalState.todosUsuarios = todos;
     renderPortal();
   });
   db.ref('todosEventos').on('value', snap=>{
@@ -195,6 +196,19 @@ function notificarAdminPorEmail(){
 // ---- ações do administrador ----
 function aprovarUsuario(uid){ db.ref('usuarios/' + uid + '/aprovado').set(true); }
 function recusarUsuario(uid){ db.ref('usuarios/' + uid + '/recusado').set(true); }
+function suspenderUsuario(uid){
+  if(!confirm('Suspender o acesso desta pessoa? Ela não vai conseguir criar nem editar eventos até você reativar. Os eventos que ela já criou continuam existindo normalmente.')) return;
+  db.ref('usuarios/' + uid + '/suspenso').set(true);
+}
+function reativarUsuario(uid){
+  db.ref('usuarios/' + uid).update({ suspenso: false, recusado: false, aprovado: true });
+}
+function excluirUsuario(uid, nome){
+  if(!confirm(`Excluir o cadastro de ${nome || 'esta pessoa'}? Isso remove o acesso dela ao app, mas não apaga a conta de login (e-mail/Google) nem os eventos que ela já criou.\n\nSe quiser bloquear o login dela por completo, use o Firebase Console > Authentication > Users.`)) return;
+  db.ref('usuarios/' + uid).remove().catch(err=>{
+    alert('Não foi possível excluir: ' + err.message);
+  });
+}
 
 // ---- eventos (usuário aprovado ou admin) ----
 function criarEventoNovo(){
@@ -253,7 +267,7 @@ function renderPortal(){
   }
   if(!portalState.usuario){ app.innerHTML = telaLogin(); return; }
   if(portalState.ehAdmin){ app.innerHTML = telaAdmin(); return; }
-  if(!portalState.perfil || !portalState.perfil.aprovado){ app.innerHTML = telaAguardando(); return; }
+  if(!portalState.perfil || !portalState.perfil.aprovado || portalState.perfil.suspenso){ app.innerHTML = telaAguardando(); return; }
   app.innerHTML = telaDashboard();
 }
 
@@ -335,14 +349,18 @@ function telaLogin(){
 }
 
 function telaAguardando(){
+  const suspenso = portalState.perfil && portalState.perfil.suspenso;
+  const recusado = portalState.perfil && portalState.perfil.recusado;
   return `
     <div class="hero"><div class="hero-inner">
       <div class="eyebrow disp">🔥 CHURRASCO COLETIVO</div>
-      <h1 class="disp">Aguardando aprovação</h1>
+      <h1 class="disp">${suspenso ? 'Acesso suspenso' : 'Aguardando aprovação'}</h1>
     </div></div>
     <div class="wrap">
       <section class="card">
-        ${portalState.perfil && portalState.perfil.recusado ? `
+        ${suspenso ? `
+          <p>Seu acesso foi suspenso temporariamente por ${escPortal(ORGANIZADOR.nome)}. Fale com ele(a) se quiser entender o motivo.</p>
+        ` : recusado ? `
           <p>Seu acesso não foi aprovado. Fale com ${escPortal(ORGANIZADOR.nome)} se achar que foi engano.</p>
         ` : `
           <p>Sua conta (<b>${escPortal(portalState.usuario.email)}</b>) foi criada, mas só quem organiza pode liberar a criação de eventos.</p>
@@ -404,6 +422,7 @@ function telaDashboard(){
 
 function telaAdmin(){
   const pendentes = portalState.usuariosPendentes;
+  const outrosUsuarios = portalState.todosUsuarios.filter(u => u.aprovado || u.recusado || u.suspenso);
   const eventos = portalState.todosEventosAdmin.slice().sort((a,b)=> (a.dataEvento||'').localeCompare(b.dataEvento||''));
   return `
     <div class="hero"><div class="hero-inner">
@@ -425,6 +444,27 @@ function telaAdmin(){
       </section>
 
       ${cardCriarEvento()}
+
+      <section class="card">
+        <div class="sec-title disp">👥 GERENCIAR USUÁRIOS</div>
+        ${outrosUsuarios.length === 0 ? `<p style="color:var(--muted);font-size:0.875rem;">Ninguém aprovado ainda.</p>` : outrosUsuarios.map(u => {
+          const statusLabel = u.suspenso ? '⏸ Suspenso' : u.recusado ? '🚫 Recusado' : '✅ Ativo';
+          const statusColor = u.suspenso ? 'var(--flame)' : u.recusado ? 'var(--bad)' : 'var(--ok)';
+          return `
+          <div class="item-row">
+            <div>
+              <b>${escPortal(u.nome || '(sem nome)')}</b>
+              <span style="color:${statusColor};font-size:0.75rem;font-weight:700;margin-left:6px;">${statusLabel}</span>
+              <br><span style="color:var(--muted);font-size:0.8125rem;">${escPortal(u.email)}</span>
+            </div>
+            <div class="row" style="margin-top:8px;">
+              ${(u.suspenso || u.recusado) ? `<button class="btn-primary" onclick="reativarUsuario('${u.uid}')">▶️ Reativar</button>` : `<button class="btn-ghost" onclick="suspenderUsuario('${u.uid}')">⏸ Suspender</button>`}
+              <button class="btn-ghost" style="color:var(--bad);" onclick="excluirUsuario('${u.uid}','${escPortal(u.nome||u.email)}')">🗑 Excluir cadastro</button>
+            </div>
+          </div>`;
+        }).join('')}
+        <p style="font-size:0.75rem;color:#7a6d60;margin-top:10px;">"Excluir cadastro" tira o acesso da pessoa ao app, mas não apaga a conta de login dela nem os eventos que já criou. Pra bloquear o login por completo, use o Firebase Console → Authentication.</p>
+      </section>
 
       <section class="card">
         <div class="sec-title disp">📋 TODOS OS EVENTOS</div>

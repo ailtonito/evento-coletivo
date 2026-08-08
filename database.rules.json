@@ -5,11 +5,12 @@
       ".read": "auth != null && auth.token.email == 'ailtonito@gmail.com'",
       "$uid": {
         ".read": "auth != null && auth.uid == $uid",
-        "email":    { ".write": "auth != null && auth.uid == $uid" },
-        "nome":     { ".write": "auth != null && auth.uid == $uid" },
-        "criadoEm": { ".write": "auth != null && auth.uid == $uid && !data.exists()" },
+        "email":    { ".write": "auth != null && (auth.uid == $uid || auth.token.email == 'ailtonito@gmail.com')" },
+        "nome":     { ".write": "auth != null && (auth.uid == $uid || auth.token.email == 'ailtonito@gmail.com')" },
+        "criadoEm": { ".write": "auth != null && ((auth.uid == $uid && !data.exists()) || auth.token.email == 'ailtonito@gmail.com')" },
         "aprovado": { ".write": "auth != null && auth.token.email == 'ailtonito@gmail.com'" },
-        "recusado": { ".write": "auth != null && auth.token.email == 'ailtonito@gmail.com'" }
+        "recusado": { ".write": "auth != null && auth.token.email == 'ailtonito@gmail.com'" },
+        "suspenso": { ".write": "auth != null && auth.token.email == 'ailtonito@gmail.com'" }
       }
     },
 
@@ -25,7 +26,7 @@
     "todosEventos": {
       ".read": "auth != null && auth.token.email == 'ailtonito@gmail.com'",
       "$eventoId": {
-        ".write": "auth != null && ( (!data.exists() && newData.child('donoUid').val() == auth.uid) || (data.exists() && (data.child('donoUid').val() == auth.uid || auth.token.email == 'ailtonito@gmail.com')) )"
+        ".write": "auth != null && ( auth.token.email == 'ailtonito@gmail.com' || (!data.exists() && newData.child('donoUid').val() == auth.uid) || (data.exists() && data.child('donoUid').val() == auth.uid) )"
       }
     },
 
