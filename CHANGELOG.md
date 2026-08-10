@@ -2,7 +2,12 @@
 
 Formato: `vMAJOR.MINOR` (enquanto o projeto é pré-lançamento, só sobe o MINOR a cada atualização entregue). O número exibido no rodapé do app (`APP_VERSION` em `app.js`) sempre reflete a versão mais recente desta lista.
 
-## v0.18 — atual ⚠️ QUEBRA LINKS ANTIGOS
+## v0.19 — atual
+- **3 temas claros novos**: Céu (azul), Menta e Areia — somados aos 3 escuros já existentes (Brasa, Oliva, Noite), total de 6 temas.
+- **Seletor de tema agora aparece na tela inicial** (login/cadastro) e no painel de "Meus eventos", não só dentro de um evento — escolhido em fez fica salvo e vale pra todo o app.
+- Corrigidos dois lugares no CSS que usavam cor fixa (não a variável do tema), o que deixava bordas de campos e chips praticamente invisíveis nos temas claros.
+
+## v0.18
 - **Links de colaborar e visualizar agora são independentes.** Antes os dois eram derivados do mesmo ID do evento (`?evento=X` e `?evento=X&ver=1`), então não dava pra revogar um sem quebrar o outro. Agora cada um é um link secreto próprio (`?l=...`), guardado num índice separado (`/links/{id}`) que aponta pro evento real.
 - **Renovar link** — dono ou admin pode gerar um link novo de colaborar ou de visualizar a qualquer momento; o link antigo daquele tipo específico para de funcionar na hora, sem afetar o outro.
 - **Cartões de link redesenhados** — "COLABORAR ONLINE" agora mostra dois blocos separados e didáticos (✏️ Link para colaborar / 👁️ Link para visualizar), cada um com seu botão de copiar, WhatsApp e renovar.

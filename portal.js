@@ -285,6 +285,7 @@ function telaLogin(){
       <div class="eyebrow disp">🔥 CHURRASCO COLETIVO</div>
       <h1 class="disp">${portalState.modoAuth === 'criarConta' ? 'Criar conta' : 'Entrar'}</h1>
       <p>Organize um churrasco em grupo, com convidados colaborando em tempo real.</p>
+      ${temaPickerHTML()}
     </div></div>
     <div class="wrap">
       <section class="card">
@@ -400,6 +401,7 @@ function telaDashboard(){
       <div class="eyebrow disp">🔥 CHURRASCO COLETIVO</div>
       <h1 class="disp">Olá, ${escPortal(portalState.usuario.nome)}</h1>
       <p>Seus eventos ficam guardados aqui — cada um some sozinho 1 dia depois da data marcada.</p>
+      ${temaPickerHTML()}
     </div></div>
     <div class="wrap">
       ${cardCriarEvento()}

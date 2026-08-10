@@ -57,7 +57,7 @@ let state = {
 
 function toggleSettings(){
   state.settingsOpen = !state.settingsOpen;
-  render();
+  rerenderizarTelaAtual();
 }
 
 // ---- Persistência local (até 48h) ----
@@ -571,17 +571,47 @@ function restaurarBackup(input){
 
 const FONT_STEPS = [0.875, 1, 1.125, 1.25, 1.375];
 
+function temaPickerHTML(){
+  const temas = [
+    ['brasa','Brasa'], ['oliva','Oliva'], ['noite','Noite'],
+    ['ceu','Céu'], ['menta','Menta'], ['areia','Areia']
+  ];
+  return `
+    <button class="settings-toggle no-print ${state.settingsOpen?'open':''}" onclick="toggleSettings()">
+      🎨 Tema e fonte <span class="chev">▾</span>
+    </button>
+    <div class="settings-bar no-print ${state.settingsOpen?'open':''}">
+      <div class="settings-group">
+        <span class="settings-label">Tema</span>
+        ${temas.map(([id,nome])=>`<button class="swatch swatch-${id} ${state.tema===id?'active':''}" title="${nome}" onclick="setTema('${id}')"></button>`).join('')}
+      </div>
+      <div class="settings-group">
+        <span class="settings-label">Fonte</span>
+        <div class="font-ctrl">
+          <button class="font-btn" onclick="ajustarFonte(-1)" title="Diminuir fonte">A−</button>
+          <span class="font-pct">${Math.round(state.fontScale*100)}%</span>
+          <button class="font-btn" onclick="ajustarFonte(1)" title="Aumentar fonte">A+</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 function aplicarTema(){
   document.documentElement.setAttribute('data-theme', state.tema);
 }
 function aplicarFonte(){
   document.documentElement.style.fontSize = (16*state.fontScale)+'px';
 }
+function rerenderizarTelaAtual(){
+  if(typeof portalState !== 'undefined' && !state.eventoId && typeof renderPortal === 'function') renderPortal();
+  else render();
+}
 function setTema(nome){
   state.tema = nome;
   localStorage.setItem('churrasco-tema', nome);
   aplicarTema();
-  render();
+  rerenderizarTelaAtual();
 }
 function ajustarFonte(dir){
   const idx = FONT_STEPS.indexOf(state.fontScale);
@@ -589,11 +619,11 @@ function ajustarFonte(dir){
   state.fontScale = FONT_STEPS[novoIdx];
   localStorage.setItem('churrasco-fonte', state.fontScale);
   aplicarFonte();
-  render();
+  rerenderizarTelaAtual();
 }
 
 const ORGANIZADOR = { nome:'Ailton Oliveira', telefone:'(11) 91531-4650' };
-const APP_VERSION = 'v0.18';
+const APP_VERSION = 'v0.19';
 
 function fmt(v,u){ const casas = (u==='un'||u==='latas')?0:1; return v.toFixed(casas).replace('.',','); }
 
@@ -1040,25 +1070,7 @@ function render(){
         <div class="eyebrow disp">🔥 ${state.eventoId ? (state.somenteLeitura?'VISUALIZANDO':'ONLINE') : 'OFFLINE'} · CHURRASCO COLETIVO</div>
         <h1 class="disp">QUEM VEM, TRAZ.</h1>
         <p>Liste os convidados, feche a lista e divida cada item entre quem quiser colaborar. Funciona sem internet.</p>
-        <button class="settings-toggle no-print ${state.settingsOpen?'open':''}" onclick="toggleSettings()">
-          🎨 Tema e fonte <span class="chev">▾</span>
-        </button>
-        <div class="settings-bar no-print ${state.settingsOpen?'open':''}">
-          <div class="settings-group">
-            <span class="settings-label">Tema</span>
-            <button class="swatch swatch-brasa ${state.tema==='brasa'?'active':''}" title="Brasa" onclick="setTema('brasa')"></button>
-            <button class="swatch swatch-oliva ${state.tema==='oliva'?'active':''}" title="Oliva" onclick="setTema('oliva')"></button>
-            <button class="swatch swatch-noite ${state.tema==='noite'?'active':''}" title="Noite" onclick="setTema('noite')"></button>
-          </div>
-          <div class="settings-group">
-            <span class="settings-label">Fonte</span>
-            <div class="font-ctrl">
-              <button class="font-btn" onclick="ajustarFonte(-1)" title="Diminuir fonte">A−</button>
-              <span class="font-pct">${Math.round(state.fontScale*100)}%</span>
-              <button class="font-btn" onclick="ajustarFonte(1)" title="Aumentar fonte">A+</button>
-            </div>
-          </div>
-        </div>
+        ${temaPickerHTML()}
       </div>
     </div>
     <div class="wrap">
