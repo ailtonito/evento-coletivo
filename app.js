@@ -136,10 +136,14 @@ function iniciarDemonstracao(){
   ];
   state.calculado = true;
   state.contributions = {
-    'Carne bovina': [{id:'demo1', guestId:1, qtd:1.5, obs:'picanha'}]
+    'Carne bovina': [{id:'demo1', guestId:1, qtd:1.5, obs:'picanha'}],
+    'Refrigerante': [{id:'demo2', guestId:2, qtd:2, obs:''}]
   };
   state.customItems = [];
-  state.itensRemovidos = [];
+  // Mostra só 1 item de cada categoria (o resto fica escondido, como se tivesse sido removido) —
+  // é só pra dar uma ideia do funcionamento, sem sobrecarregar quem tá conhecendo o app.
+  const manterNaDemo = ['Carne bovina', 'Pão de alho', 'Refrigerante', 'Carvão'];
+  state.itensRemovidos = CATEGORIAS_BASE.flatMap(c=>c.itens.map(i=>i.nome)).filter(n=>!manterNaDemo.includes(n));
   state.proporcao = 1;
   render();
 }
@@ -395,7 +399,7 @@ function alternarMenuOpcoes(){
 
 function textoRelatorioWhatsApp(){
   const ctx = window.__RELATORIO_CTX || {itensCalc:[], adultos:0, adolescentes:0, criancas:0};
-  let txt = `🔥 *CHURRASCO COLETIVO*\n${ctx.adultos} adultos · ${ctx.adolescentes} adolescentes · ${ctx.criancas} crianças\n\n`;
+  let txt = `🔥 *EVENTO COLABORATIVO*\n${ctx.adultos} adultos · ${ctx.adolescentes} adolescentes · ${ctx.criancas} crianças\n\n`;
   (ctx.itensCalc || []).forEach(cat=>{
     txt += `*${cat.nome.toUpperCase()}*\n`;
     cat.itens.forEach(it=>{
@@ -412,7 +416,7 @@ function enviarRelatorioWhatsApp(){
   window.open('https://wa.me/?text=' + encodeURIComponent(textoRelatorioWhatsApp()), '_blank');
 }
 function enviarLinkVisualizacaoWhatsApp(){
-  const nome = state.eventoMeta && state.eventoMeta.nomeEvento ? state.eventoMeta.nomeEvento : 'Churrasco Coletivo';
+  const nome = state.eventoMeta && state.eventoMeta.nomeEvento ? state.eventoMeta.nomeEvento : 'Evento Colaborativo';
   const txt = `🔥 *${nome}*\nAcompanhe em tempo real quem já trouxe o quê:\n${linkVisualizar()}`;
   window.open('https://wa.me/?text=' + encodeURIComponent(txt), '_blank');
 }
@@ -510,12 +514,12 @@ function construirRelatorioImpressao(filtro){
 
   return `
     <div class="ri-header">
-      <div class="ri-eyebrow">🔥 CHURRASCO COLETIVO</div>
+      <div class="ri-eyebrow">🔥 EVENTO COLABORATIVO</div>
       <h1 class="ri-titulo">${titulos[filtro] || 'Relatório'}</h1>
       <div class="ri-meta">${ctx.adultos} adultos · ${ctx.adolescentes} adolescentes · ${ctx.criancas} crianças · gerado em ${dataGeracao}</div>
     </div>
     ${corpo}
-    <div class="ri-rodape">Organizado por ${esc(ORGANIZADOR.nome)} · ${esc(ORGANIZADOR.telefone)}<br>Churrasco Coletivo · ${APP_VERSION}</div>
+    <div class="ri-rodape">Organizado por ${esc(ORGANIZADOR.nome)} · ${esc(ORGANIZADOR.telefone)}<br>Evento Colaborativo · ${APP_VERSION}</div>
   `;
 }
 
@@ -649,7 +653,7 @@ function ajustarFonte(dir){
 }
 
 const ORGANIZADOR = { nome:'Ailton Oliveira', telefone:'(11) 91531-4650' };
-const APP_VERSION = 'v0.20';
+const APP_VERSION = 'v0.21';
 
 function fmt(v,u){ const casas = (u==='un'||u==='latas')?0:1; return v.toFixed(casas).replace('.',','); }
 
@@ -863,7 +867,7 @@ function render(){
   if(linkInvalido){
     document.getElementById('app').innerHTML = `
       <div class="hero"><div class="hero-inner">
-        <div class="eyebrow disp">🔥 CHURRASCO COLETIVO</div>
+        <div class="eyebrow disp">🔥 EVENTO COLABORATIVO</div>
         <h1 class="disp">Link inválido</h1>
       </div></div>
       <div class="wrap">
@@ -1003,7 +1007,7 @@ function render(){
       `}
     </section>` : '';
 
-  const printBtn = itensCalc ? `
+  const printBtn = (itensCalc && !state.modoDemo) ? `
     <div class="no-print" style="margin-top:20px;display:flex;flex-wrap:wrap;gap:8px;">
       <button class="btn-ghost" style="flex:1 1 auto;padding:12px;" onclick="imprimir('tudo')">🖨 Imprimir tudo</button>
       <button class="btn-ghost" style="flex:1 1 auto;padding:12px;" onclick="imprimir('completos')">✅ Só completos</button>
@@ -1100,7 +1104,7 @@ function render(){
   document.getElementById('app').innerHTML = `
     <div class="hero">
       <div class="hero-inner">
-        <div class="eyebrow disp">🔥 ${state.modoDemo ? 'DEMONSTRAÇÃO' : (state.eventoId ? (state.somenteLeitura?'VISUALIZANDO':'ONLINE') : 'OFFLINE')} · CHURRASCO COLETIVO</div>
+        <div class="eyebrow disp">🔥 ${state.modoDemo ? 'DEMONSTRAÇÃO' : (state.eventoId ? (state.somenteLeitura?'VISUALIZANDO':'ONLINE') : 'OFFLINE')} · EVENTO COLABORATIVO</div>
         <h1 class="disp">QUEM VEM, TRAZ.</h1>
         <p>Liste os convidados, feche a lista e divida cada item entre quem quiser colaborar. Funciona sem internet.</p>
         ${temaPickerHTML()}
@@ -1205,7 +1209,7 @@ function render(){
 
       <div style="margin-top:32px;padding-top:16px;border-top:1px solid var(--line);text-align:center;font-size:0.75rem;color:var(--muted);">
         Organizado por <b style="color:var(--text);">${esc(ORGANIZADOR.nome)}</b> · ${esc(ORGANIZADOR.telefone)}
-        <div style="margin-top:4px;color:#7a6d60;">Churrasco Coletivo · ${APP_VERSION}</div>
+        <div style="margin-top:4px;color:#7a6d60;">Evento Colaborativo · ${APP_VERSION}</div>
       </div>
     </div>
   `;

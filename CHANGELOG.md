@@ -1,8 +1,12 @@
-# Changelog — Churrasco Coletivo
+# Changelog — Evento Colaborativo
 
 Formato: `vMAJOR.MINOR` (enquanto o projeto é pré-lançamento, só sobe o MINOR a cada atualização entregue). O número exibido no rodapé do app (`APP_VERSION` em `app.js`) sempre reflete a versão mais recente desta lista.
 
-## v0.20 — atual
+## v0.21 — atual
+- **Renomeado o projeto** de "Churrasco Coletivo" pra "Evento Colaborativo" em todo o app (título da página, cabeçalhos, mensagens de WhatsApp, e-mails de solicitação de acesso, relatório impresso). O nome do repositório/URL no GitHub não foi alterado — isso é uma etapa manual e opcional, feita direto no GitHub (ver observação abaixo).
+- **Modo demonstração ajustado**: botões de impressão (🖨 Imprimir tudo, ✅ Só completos, 🕓 Só faltando, 🙅 Quem não trouxe) ficam ocultos na demonstração. A lista de itens agora mostra só 1 de cada categoria (Carne bovina, Pão de alho, Refrigerante, Carvão) — o suficiente pra dar uma ideia do funcionamento sem sobrecarregar quem está conhecendo o app.
+
+## v0.20
 - **Modo demonstração**: botão "🎬 Ver demonstração" na tela de login abre o app com dados fictícios (convidados e uma contribuição de exemplo), 100% local — nada é salvo, não precisa de conta nem toca no Firebase. Melhor alternativa a liberar acesso por tempo limitado, que exigiria infraestrutura paga (Cloud Scheduler) pra expirar sozinho.
 - **Resumo de convidados repetido perto dos itens** — agora aparece também no topo do painel de itens (Dashboard), sem precisar rolar de volta até o card de convidados.
 - **Correção de fonte no Windows**: nome de fonte com espaço ("Segoe UI") agora entre aspas (evita erro de interpretação do navegador), e peso normal reforçado explicitamente em parágrafos e rótulos, pra não herdar peso errado dependendo do navegador/SO.

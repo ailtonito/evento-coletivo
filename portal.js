@@ -192,8 +192,8 @@ function traduzErroAuth(err){
 function notificarAdminPorEmail(){
   const email = portalState.formEmail || (firebase.auth().currentUser && firebase.auth().currentUser.email) || '';
   const nome = portalState.formNome || (firebase.auth().currentUser && firebase.auth().currentUser.displayName) || '';
-  const assunto = encodeURIComponent('Solicitação de acesso — Churrasco Coletivo');
-  const corpo = encodeURIComponent(`Olá! Quero acesso pra criar eventos no Churrasco Coletivo.\n\nMeu nome: ${nome}\nMeu e-mail de login: ${email}\n\nPode aprovar meu acesso?`);
+  const assunto = encodeURIComponent('Solicitação de acesso — Evento Colaborativo');
+  const corpo = encodeURIComponent(`Olá! Quero acesso pra criar eventos no Evento Colaborativo.\n\nMeu nome: ${nome}\nMeu e-mail de login: ${email}\n\nPode aprovar meu acesso?`);
   window.open(`mailto:${ORGANIZADOR_EMAIL}?subject=${assunto}&body=${corpo}`, '_blank');
 }
 
@@ -282,7 +282,7 @@ function renderPortal(){
 function telaLogin(){
   return `
     <div class="hero"><div class="hero-inner">
-      <div class="eyebrow disp">🔥 CHURRASCO COLETIVO</div>
+      <div class="eyebrow disp">🔥 EVENTO COLABORATIVO</div>
       <h1 class="disp">${portalState.modoAuth === 'criarConta' ? 'Criar conta' : 'Entrar'}</h1>
       <p>Organize um churrasco em grupo, com convidados colaborando em tempo real.</p>
       ${temaPickerHTML()}
@@ -365,7 +365,7 @@ function telaAguardando(){
   const recusado = portalState.perfil && portalState.perfil.recusado;
   return `
     <div class="hero"><div class="hero-inner">
-      <div class="eyebrow disp">🔥 CHURRASCO COLETIVO</div>
+      <div class="eyebrow disp">🔥 EVENTO COLABORATIVO</div>
       <h1 class="disp">${suspenso ? 'Acesso suspenso' : 'Aguardando aprovação'}</h1>
     </div></div>
     <div class="wrap">
@@ -401,7 +401,7 @@ function telaDashboard(){
   const eventos = portalState.meusEventosLista.slice().sort((a,b)=> (a.dataEvento||'').localeCompare(b.dataEvento||''));
   return `
     <div class="hero"><div class="hero-inner">
-      <div class="eyebrow disp">🔥 CHURRASCO COLETIVO</div>
+      <div class="eyebrow disp">🔥 EVENTO COLABORATIVO</div>
       <h1 class="disp">Olá, ${escPortal(portalState.usuario.nome)}</h1>
       <p>Seus eventos ficam guardados aqui — cada um some sozinho 1 dia depois da data marcada.</p>
       ${temaPickerHTML()}
@@ -439,7 +439,7 @@ function telaAdmin(){
   const eventos = portalState.todosEventosAdmin.slice().sort((a,b)=> (a.dataEvento||'').localeCompare(b.dataEvento||''));
   return `
     <div class="hero"><div class="hero-inner">
-      <div class="eyebrow disp">🔥 CHURRASCO COLETIVO · 👑 ADMIN</div>
+      <div class="eyebrow disp">🔥 EVENTO COLABORATIVO · 👑 ADMIN</div>
       <h1 class="disp">Painel do organizador</h1>
     </div></div>
     <div class="wrap">
