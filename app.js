@@ -52,7 +52,8 @@ let state = {
   syncStatus: 'local',   // 'local' | 'conectando' | 'online' | 'offline'
   menuAberto: false,     // menu "⋮ Mais opções" (backup/evento)
   linkEdicaoId: null,        // id do link atual de colaborar (só quem gerencia o evento vê)
-  linkVisualizacaoId: null   // id do link atual de visualizar
+  linkVisualizacaoId: null,  // id do link atual de visualizar
+  modoDemo: false            // true = demonstração local, sem Firebase, sem conta
 };
 
 function toggleSettings(){
@@ -65,6 +66,7 @@ const STORAGE_KEY = 'churrasco-dados-v1';
 const EXPIRA_MS = 48 * 60 * 60 * 1000; // 48 horas
 
 function persistir(){
+  if(state.modoDemo) return; // demonstração é só na memória, nunca grava nada
   try{
     const snapshot = {
       convidados: state.convidados,
@@ -119,6 +121,30 @@ let linkInvalido = false;
 function lerParamsURL(){
   const p = new URLSearchParams(location.search);
   return { evento: p.get('evento'), l: p.get('l') };
+}
+
+function iniciarDemonstracao(){
+  state.modoDemo = true;
+  state.eventoId = null;
+  state.eventoMeta = { nomeEvento: 'Demonstração', dataEvento: null, donoUid: null };
+  state.convidados = [
+    {id:1, nome:'Ana', tipo:'adulto'},
+    {id:2, nome:'Bruno', tipo:'adulto'},
+    {id:3, nome:'Carla', tipo:'adulto'},
+    {id:4, nome:'Davi', tipo:'adolescente'},
+    {id:5, nome:'Elis', tipo:'crianca'}
+  ];
+  state.calculado = true;
+  state.contributions = {
+    'Carne bovina': [{id:'demo1', guestId:1, qtd:1.5, obs:'picanha'}]
+  };
+  state.customItems = [];
+  state.itensRemovidos = [];
+  state.proporcao = 1;
+  render();
+}
+function sairDaDemonstracao(){
+  location.href = location.pathname;
 }
 
 function iniciarFirebase(){
@@ -604,7 +630,7 @@ function aplicarFonte(){
   document.documentElement.style.fontSize = (16*state.fontScale)+'px';
 }
 function rerenderizarTelaAtual(){
-  if(typeof portalState !== 'undefined' && !state.eventoId && typeof renderPortal === 'function') renderPortal();
+  if(typeof portalState !== 'undefined' && !state.eventoId && !state.modoDemo && typeof renderPortal === 'function') renderPortal();
   else render();
 }
 function setTema(nome){
@@ -623,7 +649,7 @@ function ajustarFonte(dir){
 }
 
 const ORGANIZADOR = { nome:'Ailton Oliveira', telefone:'(11) 91531-4650' };
-const APP_VERSION = 'v0.19';
+const APP_VERSION = 'v0.20';
 
 function fmt(v,u){ const casas = (u==='un'||u==='latas')?0:1; return v.toFixed(casas).replace('.',','); }
 
@@ -893,6 +919,13 @@ function render(){
           <span style="color:#c9594a">● ${resumo.faltante} faltando</span>
         </span>
       </div>
+      <div style="font-size:0.75rem;color:var(--muted);margin:-6px 0 14px;display:flex;flex-wrap:wrap;gap:10px;padding-bottom:10px;border-bottom:1px solid var(--line);">
+        <span>👥 <b style="color:var(--text)">${adultos}</b> adultos</span>
+        <span><b style="color:var(--text)">${adolescentes}</b> adolescentes</span>
+        <span><b style="color:var(--text)">${criancas}</b> crianças</span>
+        <span style="opacity:.8;">(${adultosEq} contam como adulto p/ porções)</span>
+        <span><b style="color:var(--text)">${state.convidados.length}</b> no total</span>
+      </div>
       <div class="dash-grid">
         ${itensCalc.flatMap(c=>c.itens).map(it=>{
           const s = STATUS[it.status];
@@ -1067,15 +1100,26 @@ function render(){
   document.getElementById('app').innerHTML = `
     <div class="hero">
       <div class="hero-inner">
-        <div class="eyebrow disp">🔥 ${state.eventoId ? (state.somenteLeitura?'VISUALIZANDO':'ONLINE') : 'OFFLINE'} · CHURRASCO COLETIVO</div>
+        <div class="eyebrow disp">🔥 ${state.modoDemo ? 'DEMONSTRAÇÃO' : (state.eventoId ? (state.somenteLeitura?'VISUALIZANDO':'ONLINE') : 'OFFLINE')} · CHURRASCO COLETIVO</div>
         <h1 class="disp">QUEM VEM, TRAZ.</h1>
         <p>Liste os convidados, feche a lista e divida cada item entre quem quiser colaborar. Funciona sem internet.</p>
         ${temaPickerHTML()}
       </div>
     </div>
     <div class="wrap">
+      ${state.modoDemo ? `
+      <div class="no-print" style="background:var(--flame);color:var(--bg);text-align:center;padding:10px 14px;border-radius:10px;margin:14px 0 0;font-weight:700;font-size:0.8125rem;">
+        🎬 Isso é uma demonstração — nada aqui é salvo de verdade.
+        <button class="link-btn" style="color:var(--bg);text-decoration:underline;font-weight:700;" onclick="sairDaDemonstracao()">Criar minha conta →</button>
+      </div>
+      <section class="card no-print">
+        <div class="sec-title disp">🔗 COLABORAR ONLINE</div>
+        <p style="font-size:0.8125rem;color:var(--muted);">Num evento de verdade, aqui aparecem os links de colaborar e visualizar, prontos pra você compartilhar no WhatsApp.</p>
+      </section>
+      ` : `
       <button class="link-btn no-print" style="margin:14px 0 0;font-size:0.8125rem;" onclick="voltarParaMeusEventos()">🏠 Início</button>
       ${shareHTML}
+      `}
       ${!state.somenteLeitura ? `
       <section class="card no-print">
         <div class="sec-title disp">👥 CONVIDADOS</div>

@@ -288,6 +288,9 @@ function telaLogin(){
       ${temaPickerHTML()}
     </div></div>
     <div class="wrap">
+      <button class="btn-flame no-print" style="margin-top:6px;" onclick="iniciarDemonstracao()">🎬 Ver demonstração (sem precisar de conta)</button>
+      <p style="text-align:center;font-size:0.75rem;color:#7a6d60;margin:6px 0 18px;">Mexa no app com dados de exemplo — nada é salvo, é só pra você conhecer.</p>
+
       <section class="card">
         <div class="auth-tabs">
           <button class="auth-tab ${portalState.modoAuth==='entrar'?'active':''}" onclick="portalState.modoAuth='entrar';portalState.erroAuth='';renderPortal()">Entrar</button>
