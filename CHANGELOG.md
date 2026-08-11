@@ -2,7 +2,10 @@
 
 Formato: `vMAJOR.MINOR` (enquanto o projeto é pré-lançamento, só sobe o MINOR a cada atualização entregue). O número exibido no rodapé do app (`APP_VERSION` em `app.js`) sempre reflete a versão mais recente desta lista.
 
-## v0.22 — atual
+## v0.23 — atual
+- **Link pra demonstração em vídeo na tela inicial** — botão "🎬 Ver demonstração em vídeo →" logo acima dos cards de recursos, abrindo `demonstracao.html` (arquivo HTML autônomo com as telas do app passando automaticamente) numa nova aba.
+
+## v0.22
 - **Corrigido bug dos filtros de impressão**: "Só completos", "Só faltando" e "Quem não trouxe" estavam imprimindo a tela normal inteira, em vez do relatório filtrado. A causa era uma corrida contra o tempo — em vários navegadores mobile, `window.print()` capturava a tela antes do JavaScript trocar o conteúdo. Agora a regra de impressão é incondicional (sempre esconde a tela normal e mostra só o relatório) e há uma pequena espera antes de imprimir, garantindo que o conteúdo novo já esteja desenhado.
 - **Imprimir lista de convidados** — novo botão "🖨 Imprimir lista" ao lado do título "CONVIDADOS", gera um relatório só com os nomes agrupados por adulto/adolescente/criança.
 - Confirmado: os 4 botões de impressão (incluindo o novo de convidados) continuam ocultos no modo demonstração.

@@ -334,6 +334,10 @@ function telaLogin(){
         </div>
       </div>
 
+      <a href="demonstracao.html" target="_blank" rel="noopener" class="no-print" style="display:flex;align-items:center;justify-content:center;gap:8px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 16px;margin-top:16px;text-decoration:none;color:var(--text);font-weight:700;font-size:0.875rem;">
+        🎬 Ver demonstração em vídeo →
+      </a>
+
       <div class="feature-grid">
         <div class="feature-card">
           <span class="feature-icon">🤝</span>
