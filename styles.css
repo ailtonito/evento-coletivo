@@ -165,6 +165,6 @@
   @media print{
     body{background:#fff;color:#000;}
     .no-print{display:none !important;}
-    body.modo-impressao #app{display:none !important;}
-    body.modo-impressao #area-impressao{display:block !important;}
+    #app{display:none !important;}
+    #area-impressao{display:block !important;}
   }

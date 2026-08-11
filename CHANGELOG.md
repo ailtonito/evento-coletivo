@@ -2,7 +2,12 @@
 
 Formato: `vMAJOR.MINOR` (enquanto o projeto é pré-lançamento, só sobe o MINOR a cada atualização entregue). O número exibido no rodapé do app (`APP_VERSION` em `app.js`) sempre reflete a versão mais recente desta lista.
 
-## v0.21 — atual
+## v0.22 — atual
+- **Corrigido bug dos filtros de impressão**: "Só completos", "Só faltando" e "Quem não trouxe" estavam imprimindo a tela normal inteira, em vez do relatório filtrado. A causa era uma corrida contra o tempo — em vários navegadores mobile, `window.print()` capturava a tela antes do JavaScript trocar o conteúdo. Agora a regra de impressão é incondicional (sempre esconde a tela normal e mostra só o relatório) e há uma pequena espera antes de imprimir, garantindo que o conteúdo novo já esteja desenhado.
+- **Imprimir lista de convidados** — novo botão "🖨 Imprimir lista" ao lado do título "CONVIDADOS", gera um relatório só com os nomes agrupados por adulto/adolescente/criança.
+- Confirmado: os 4 botões de impressão (incluindo o novo de convidados) continuam ocultos no modo demonstração.
+
+## v0.21
 - **Renomeado o projeto** de "Churrasco Coletivo" pra "Evento Colaborativo" em todo o app (título da página, cabeçalhos, mensagens de WhatsApp, e-mails de solicitação de acesso, relatório impresso). O nome do repositório/URL no GitHub não foi alterado — isso é uma etapa manual e opcional, feita direto no GitHub (ver observação abaixo).
 - **Modo demonstração ajustado**: botões de impressão (🖨 Imprimir tudo, ✅ Só completos, 🕓 Só faltando, 🙅 Quem não trouxe) ficam ocultos na demonstração. A lista de itens agora mostra só 1 de cada categoria (Carne bovina, Pão de alho, Refrigerante, Carvão) — o suficiente pra dar uma ideia do funcionamento sem sobrecarregar quem está conhecendo o app.
 

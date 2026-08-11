@@ -523,13 +523,51 @@ function construirRelatorioImpressao(filtro){
   `;
 }
 
+function construirListaConvidadosImpressao(){
+  const dataGeracao = new Date().toLocaleDateString('pt-BR', {day:'2-digit', month:'2-digit', year:'numeric'});
+  const porTipo = (tipo) => state.convidados.filter(c=>c.tipo===tipo);
+  const grupo = (tipo, titulo) => {
+    const lista = porTipo(tipo);
+    if(!lista.length) return '';
+    return `<div class="ri-subgrupo">${titulo} (${lista.length})</div>
+      <ul class="ri-lista">${lista.map(c=>`<li>${esc(c.nome)}</li>`).join('')}</ul>`;
+  };
+  return `
+    <div class="ri-header">
+      <div class="ri-eyebrow">🔥 EVENTO COLABORATIVO</div>
+      <h1 class="ri-titulo">Lista de convidados</h1>
+      <div class="ri-meta">${state.convidados.length} convidados no total · gerado em ${dataGeracao}</div>
+    </div>
+    ${grupo('adulto','Adultos')}
+    ${grupo('adolescente','Adolescentes')}
+    ${grupo('crianca','Crianças')}
+    ${state.convidados.length===0 ? `<p class="ri-nota">Nenhum convidado adicionado ainda.</p>` : ''}
+    <div class="ri-rodape">Organizado por ${esc(ORGANIZADOR.nome)} · ${esc(ORGANIZADOR.telefone)}<br>Evento Colaborativo · ${APP_VERSION}</div>
+  `;
+}
+function imprimirConvidados(){
+  document.getElementById('area-impressao').innerHTML = construirListaConvidadosImpressao();
+  requestAnimationFrame(()=>{
+    requestAnimationFrame(()=>{
+      window.print();
+    });
+  });
+}
+
 function imprimir(filtro){
   document.getElementById('area-impressao').innerHTML = construirRelatorioImpressao(filtro);
-  document.body.classList.add('modo-impressao');
-  window.print();
+  // Espera dois frames de desenho antes de chamar o print — em vários navegadores
+  // (principalmente no celular), window.print() logo em seguida à troca de conteúdo
+  // captura a tela como estava ANTES da troca. Esse pequeno atraso resolve isso.
+  requestAnimationFrame(()=>{
+    requestAnimationFrame(()=>{
+      window.print();
+    });
+  });
 }
 window.addEventListener('afterprint', ()=>{
-  document.body.classList.remove('modo-impressao');
+  const area = document.getElementById('area-impressao');
+  if(area) area.innerHTML = '';
 });
 
 function recomecar(){
@@ -653,7 +691,7 @@ function ajustarFonte(dir){
 }
 
 const ORGANIZADOR = { nome:'Ailton Oliveira', telefone:'(11) 91531-4650' };
-const APP_VERSION = 'v0.21';
+const APP_VERSION = 'v0.22';
 
 function fmt(v,u){ const casas = (u==='un'||u==='latas')?0:1; return v.toFixed(casas).replace('.',','); }
 
@@ -1126,7 +1164,10 @@ function render(){
       `}
       ${!state.somenteLeitura ? `
       <section class="card no-print">
-        <div class="sec-title disp">👥 CONVIDADOS</div>
+        <div class="sec-title disp" style="justify-content:space-between;display:flex;align-items:center;">
+          <span>👥 CONVIDADOS</span>
+          ${!state.modoDemo ? `<button class="btn-ghost no-print" style="font-size:0.6875rem;padding:6px 10px;" onclick="imprimirConvidados()">🖨 Imprimir lista</button>` : ''}
+        </div>
         <div class="row">
           <input type="text" placeholder="Nome do convidado" value="${esc(state.nomeInput)}"
             oninput="state.nomeInput=this.value" onkeydown="if(event.key==='Enter')adicionarConvidado()">
@@ -1190,7 +1231,10 @@ function render(){
       </section>
       ` : `
       <section class="card no-print">
-        <div class="sec-title disp">👥 CONVIDADOS</div>
+        <div class="sec-title disp" style="justify-content:space-between;display:flex;align-items:center;">
+          <span>👥 CONVIDADOS</span>
+          <button class="btn-ghost no-print" style="font-size:0.6875rem;padding:6px 10px;" onclick="imprimirConvidados()">🖨 Imprimir lista</button>
+        </div>
         <div>${guestChips}</div>
         <div class="counts">
           <span><b>${adultos}</b> adultos</span>
