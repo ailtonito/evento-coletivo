@@ -691,7 +691,7 @@ function ajustarFonte(dir){
 }
 
 const ORGANIZADOR = { nome:'Ailton Oliveira', telefone:'(11) 91531-4650' };
-const APP_VERSION = 'v0.23';
+const APP_VERSION = 'v0.24';
 
 function fmt(v,u){ const casas = (u==='un'||u==='latas')?0:1; return v.toFixed(casas).replace('.',','); }
 

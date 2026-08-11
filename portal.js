@@ -192,9 +192,33 @@ function traduzErroAuth(err){
 function notificarAdminPorEmail(){
   const email = portalState.formEmail || (firebase.auth().currentUser && firebase.auth().currentUser.email) || '';
   const nome = portalState.formNome || (firebase.auth().currentUser && firebase.auth().currentUser.displayName) || '';
-  const assunto = encodeURIComponent('Solicitação de acesso — Evento Colaborativo');
-  const corpo = encodeURIComponent(`Olá! Quero acesso pra criar eventos no Evento Colaborativo.\n\nMeu nome: ${nome}\nMeu e-mail de login: ${email}\n\nPode aprovar meu acesso?`);
-  window.open(`mailto:${ORGANIZADOR_EMAIL}?subject=${assunto}&body=${corpo}`, '_blank');
+  const btn = document.getElementById('btn-notificar-admin');
+
+  const emailjsConfigurado = typeof emailjs !== 'undefined'
+    && typeof EMAILJS_SERVICE_ID !== 'undefined' && EMAILJS_SERVICE_ID !== 'COLE_AQUI'
+    && typeof EMAILJS_TEMPLATE_ID !== 'undefined' && EMAILJS_TEMPLATE_ID !== 'COLE_AQUI';
+
+  if(!emailjsConfigurado){
+    // Ainda não configuramos o envio automático — usa o jeito antigo (abre o e-mail) como reserva.
+    const assunto = encodeURIComponent('Solicitação de acesso — Evento Colaborativo');
+    const corpo = encodeURIComponent(`Olá! Quero acesso pra criar eventos no Evento Colaborativo.\n\nMeu nome: ${nome}\nMeu e-mail de login: ${email}\n\nPode aprovar meu acesso?`);
+    window.open(`mailto:${ORGANIZADOR_EMAIL}?subject=${assunto}&body=${corpo}`, '_blank');
+    return;
+  }
+
+  if(btn){ btn.disabled = true; btn.textContent = 'Enviando...'; }
+  emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, {
+    from_name: nome || '(sem nome)',
+    from_email: email,
+    message: `Nova solicitação de acesso ao Evento Colaborativo.\n\nNome: ${nome}\nE-mail de login: ${email}`
+  }).then(()=>{
+    alert('Prontinho! O organizador foi avisado por e-mail — não precisa fazer mais nada.');
+    if(btn){ btn.disabled = false; btn.textContent = '📧 Avisar o organizador por e-mail'; }
+  }).catch(err=>{
+    console.warn('Falha ao enviar pelo EmailJS', err);
+    alert('Não consegui enviar automaticamente agora. Tente de novo em instantes, ou avise o organizador direto: ' + ORGANIZADOR.telefone);
+    if(btn){ btn.disabled = false; btn.textContent = '📧 Avisar o organizador por e-mail'; }
+  });
 }
 
 // ---- ações do administrador ----
@@ -380,7 +404,7 @@ function telaAguardando(){
           <p>Seu acesso não foi aprovado. Fale com ${escPortal(ORGANIZADOR.nome)} se achar que foi engano.</p>
         ` : `
           <p>Sua conta (<b>${escPortal(portalState.usuario.email)}</b>) foi criada, mas só quem organiza pode liberar a criação de eventos.</p>
-          <button class="btn-flame" onclick="notificarAdminPorEmail()">📧 Avisar o organizador por e-mail</button>
+          <button id="btn-notificar-admin" class="btn-flame" onclick="notificarAdminPorEmail()">📧 Avisar o organizador por e-mail</button>
           <p style="font-size:0.8125rem;color:var(--muted);margin-top:10px;">Assim que for aprovado(a), esta página libera sozinha — pode deixar aberta ou voltar depois.</p>
         `}
         <button class="btn-ghost" style="width:100%;margin-top:14px;" onclick="logoutPortal()">Sair</button>

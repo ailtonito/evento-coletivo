@@ -21,3 +21,14 @@ const db = firebase.database();
 // usar pra logar como administrador, e também ao que está em database.rules.json.
 const ORGANIZADOR_EMAIL = 'ailtonito@gmail.com';
 
+// EmailJS — manda o aviso de "pedido de acesso" pro seu e-mail sem precisar
+// abrir cliente de e-mail. Crie uma conta grátis em emailjs.com (até 200
+// e-mails/mês de graça) e cole os 3 valores abaixo. Enquanto não configurar,
+// o app usa automaticamente o jeito antigo (abrir e-mail) como reserva.
+const EMAILJS_PUBLIC_KEY = '3m0Q9jAlXCwChKSPu';
+const EMAILJS_SERVICE_ID = 'service_b8a8qml';
+const EMAILJS_TEMPLATE_ID = 'template_4gxhjpl';
+if(typeof emailjs !== 'undefined' && EMAILJS_PUBLIC_KEY !== 'COLE_AQUI'){
+  emailjs.init(EMAILJS_PUBLIC_KEY);
+}
+

@@ -2,7 +2,10 @@
 
 Formato: `vMAJOR.MINOR` (enquanto o projeto é pré-lançamento, só sobe o MINOR a cada atualização entregue). O número exibido no rodapé do app (`APP_VERSION` em `app.js`) sempre reflete a versão mais recente desta lista.
 
-## v0.23 — atual
+## v0.24 — atual
+- **Aviso ao organizador agora é automático** — integrei o EmailJS (serviço gratuito de envio de e-mail direto do navegador). Quando alguém pede acesso, o e-mail sai sozinho pro organizador, sem precisar abrir nenhum app ou site de e-mail. Enquanto o EmailJS não for configurado no `firebase-config.js`, o app continua funcionando com o método antigo (abrir e-mail) como reserva automática.
+
+## v0.23
 - **Link pra demonstração em vídeo na tela inicial** — botão "🎬 Ver demonstração em vídeo →" logo acima dos cards de recursos, abrindo `demonstracao.html` (arquivo HTML autônomo com as telas do app passando automaticamente) numa nova aba.
 
 ## v0.22
