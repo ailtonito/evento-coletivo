@@ -1,0 +1,36 @@
+name: Verificação de Segurança e Testes
+
+on:
+  push:
+    branches: [ main, master, dev, setup-governanca ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  security-tests:
+    name: Rodar Testes de Sanitização e Integridade
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Baixar código do repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Verificar arquivos de governança e regras do banco
+        run: |
+          test -f AI_GUIDELINES.md
+          test -f CLAUDE.md
+          test -f GEMINI.md
+          test -f src/security.js
+          test -f tests/security.test.js
+          test -f database.rules.json
+
+      - name: Validar sintaxe JSON de database.rules.json
+        run: node -e "JSON.parse(require('fs').readFileSync('database.rules.json', 'utf8'))"
+
+      - name: Executar suíte de testes de segurança
+        run: npm test
