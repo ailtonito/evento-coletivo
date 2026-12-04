@@ -6,11 +6,11 @@
         ".read": "auth != null && auth.uid == $uid",
         "email": {
           ".write": "auth != null && (auth.uid == $uid || auth.token.email == 'ailtonito@gmail.com')",
-          ".validate": "newData.isString() && newData.val().length <= 254 && !newData.val().matches('.*[<>\"`\\\\\\\\].*')"
+          ".validate": "newData.isString() && newData.val().length <= 254 && !newData.val().matches(/.*[\\x3c\\x3e\\x22\\x60\\x5c].*/)"
         },
         "nome": {
           ".write": "auth != null && (auth.uid == $uid || auth.token.email == 'ailtonito@gmail.com')",
-          ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 100 && !newData.val().matches('.*[<>\"`\\\\\\\\].*')"
+          ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 100 && !newData.val().matches(/.*[\\x3c\\x3e\\x22\\x60\\x5c].*/)"
         },
         "criadoEm": {
           ".write": "auth != null && ((auth.uid == $uid && !data.exists()) || auth.token.email == 'ailtonito@gmail.com')",
@@ -35,7 +35,7 @@
         ".read": "auth != null && (auth.uid == $uid || auth.token.email == 'ailtonito@gmail.com')",
         "$eventoId": {
           ".write": "auth != null && (auth.uid == $uid || auth.token.email == 'ailtonito@gmail.com')",
-          ".validate": "!newData.exists() || (newData.hasChildren(['nomeEvento', 'dataEvento']) && newData.child('nomeEvento').isString() && newData.child('nomeEvento').val().length <= 120 && !newData.child('nomeEvento').val().matches('.*[<>\"`\\\\\\\\].*'))"
+          ".validate": "!newData.exists() || (newData.hasChildren(['nomeEvento', 'dataEvento']) && newData.child('nomeEvento').isString() && newData.child('nomeEvento').val().length <= 120 && !newData.child('nomeEvento').val().matches(/.*[\\x3c\\x3e\\x22\\x60\\x5c].*/))"
         }
       }
     },
@@ -43,7 +43,7 @@
       ".read": "auth != null && auth.token.email == 'ailtonito@gmail.com'",
       "$eventoId": {
         ".write": "auth != null && ( auth.token.email == 'ailtonito@gmail.com' || (!data.exists() && newData.child('donoUid').val() == auth.uid) || (data.exists() && data.child('donoUid').val() == auth.uid) )",
-        ".validate": "!newData.exists() || (newData.hasChildren(['nomeEvento', 'dataEvento', 'donoUid']) && newData.child('nomeEvento').isString() && newData.child('nomeEvento').val().length <= 120 && !newData.child('nomeEvento').val().matches('.*[<>\"`\\\\\\\\].*'))"
+        ".validate": "!newData.exists() || (newData.hasChildren(['nomeEvento', 'dataEvento', 'donoUid']) && newData.child('nomeEvento').isString() && newData.child('nomeEvento').val().length <= 120 && !newData.child('nomeEvento').val().matches(/.*[\\x3c\\x3e\\x22\\x60\\x5c].*/))"
       }
     },
     "eventos": {
@@ -51,7 +51,7 @@
         ".read": "auth != null",
         "meta": {
           ".write": "auth != null && ( (!data.exists() && (root.child('usuarios').child(auth.uid).child('aprovado').val() == true || auth.token.email == 'ailtonito@gmail.com')) || (data.exists() && (data.child('donoUid').val() == auth.uid || auth.token.email == 'ailtonito@gmail.com')) )",
-          ".validate": "!newData.exists() || (newData.hasChildren(['donoUid', 'nomeEvento', 'dataEvento']) && newData.child('nomeEvento').isString() && newData.child('nomeEvento').val().length <= 120 && !newData.child('nomeEvento').val().matches('.*[<>\"`\\\\\\\\].*'))"
+          ".validate": "!newData.exists() || (newData.hasChildren(['donoUid', 'nomeEvento', 'dataEvento']) && newData.child('nomeEvento').isString() && newData.child('nomeEvento').val().length <= 120 && !newData.child('nomeEvento').val().matches(/.*[\\x3c\\x3e\\x22\\x60\\x5c].*/))"
         },
         "dados": {
           ".write": "auth != null",
