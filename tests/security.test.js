@@ -3,6 +3,8 @@ const assert = require('node:assert/strict');
 const {
   sanitizeText,
   sanitizeFirebaseId,
+  extractSafeLinkId,
+  sanitizeDateISO,
   sanitizeEmail,
   sanitizeQuantity,
   validateConvidado,
@@ -10,51 +12,72 @@ const {
   validateContribution
 } = require('../src/security.js');
 
-test('1. Deve bloquear XSS e caracteres perigosos em textos sem afetar acentos', () => {
-  const ataque = '<script>alert("xss")</script>Churrasco da Família - Sábado (2026)';
+test('1. Deve bloquear XSS e caracteres perigosos preservando acentos, + e :', () => {
+  const ataque = '<script>alert("xss")</script>2kg + 1 pacote às 14:00h (Sábado)';
   const limpo = sanitizeText(ataque);
 
   assert.equal(limpo.includes('<'), false);
   assert.equal(limpo.includes('>'), false);
   assert.equal(limpo.includes('"'), false);
-  assert.equal(limpo, 'scriptalert(xss)/scriptChurrasco da Família - Sábado (2026)');
+  assert.equal(limpo, 'scriptalert(xss)/script2kg + 1 pacote às 14:00h (Sábado)');
 });
 
 test('2. Deve bloquear Path Traversal nos parâmetros ?l= e ?evento= da URL', () => {
   assert.equal(sanitizeFirebaseId('abc123xyz9'), 'abc123xyz9');
-  assert.equal(sanitizeFirebaseId('../usuarios'), '', 'Não deve permitir ../');
-  assert.equal(sanitizeFirebaseId('evento/meta/donoUid'), '', 'Não deve permitir barras /');
-  assert.equal(sanitizeFirebaseId('<script>'), '', 'Não deve permitir tags');
+  assert.equal(sanitizeFirebaseId('../usuarios'), '');
+  assert.equal(sanitizeFirebaseId('evento/meta/donoUid'), '');
+  assert.equal(sanitizeFirebaseId('<script>'), '');
 });
 
-test('3. Deve validar e-mails para o EmailJS e bloquear Header Injection', () => {
+test('3. Deve extrair com segurança o código de convite em reivindicarLink()', () => {
+  assert.equal(
+    extractSafeLinkId('https://ailtonito.github.io/evento-coletivo/?l=abc123xyz9'),
+    'abc123xyz9'
+  );
+  assert.equal(extractSafeLinkId('?l=abc123xyz9'), 'abc123xyz9');
+  assert.equal(extractSafeLinkId('abc123xyz9'), 'abc123xyz9');
+  assert.equal(extractSafeLinkId('https://evil.com/?l=../../usuarios'), '');
+  assert.equal(extractSafeLinkId('<script>alert(1)</script>'), '');
+});
+
+test('4. Deve validar datas ISO (YYYY-MM-DD) e rejeitar datas inexistentes', () => {
+  const ok = sanitizeDateISO('2026-12-20');
+  assert.equal(ok.valid, true);
+  assert.equal(ok.value, '2026-12-20');
+
+  assert.equal(sanitizeDateISO('2026-02-30').valid, false);
+  assert.equal(sanitizeDateISO('20/12/2026').valid, false);
+  assert.equal(sanitizeDateISO('').valid, false);
+});
+
+test('5. Deve validar e-mails para o EmailJS e bloquear Header Injection', () => {
   const ok = sanitizeEmail('  Ailtonito@Gmail.com ');
   assert.equal(ok.valid, true);
   assert.equal(ok.value, 'ailtonito@gmail.com');
 
   const crlf = sanitizeEmail("atacante@teste.com\nBcc: vitima@teste.com");
-  assert.equal(crlf.valid, false, 'Deve bloquear quebra de linha');
+  assert.equal(crlf.valid, false);
 });
 
-test('4. Deve validar quantidades de itens e contribuições (vírgula BR e limites)', () => {
+test('6. Deve validar quantidades de itens e contribuições (vírgula BR e limites)', () => {
   const qtdBr = sanitizeQuantity('2,5');
   assert.equal(qtdBr.valid, true);
   assert.equal(qtdBr.value, 2.5);
 
-  assert.equal(sanitizeQuantity(0).valid, false, 'Não deve aceitar zero');
-  assert.equal(sanitizeQuantity(-3).valid, false, 'Não deve aceitar negativo');
-  assert.equal(sanitizeQuantity(NaN).valid, false, 'Não deve aceitar NaN');
-  assert.equal(sanitizeQuantity(Infinity).valid, false, 'Não deve aceitar Infinity');
+  assert.equal(sanitizeQuantity(0).valid, false);
+  assert.equal(sanitizeQuantity(-3).valid, false);
+  assert.equal(sanitizeQuantity(NaN).valid, false);
+  assert.equal(sanitizeQuantity(Infinity).valid, false);
 });
 
-test('5. Deve sanitizar convidado e normalizar tipo inválido para adulto', () => {
+test('7. Deve sanitizar convidado e normalizar tipo inválido para adulto', () => {
   const res = validateConvidado({ nome: '  <b>Carlos</b>  ', tipo: 'hacker' });
   assert.equal(res.valid, true);
   assert.equal(res.sanitized.nome, 'bCarlos/b');
   assert.equal(res.sanitized.tipo, 'adulto');
 });
 
-test('6. Deve validar item customizado completo antes de salvar no Realtime Database', () => {
+test('8. Deve validar item customizado completo antes de salvar no Realtime Database', () => {
   const ok = validateCustomItem({
     nome: 'Costela Janela',
     unidade: 'kg',
@@ -74,13 +97,13 @@ test('6. Deve validar item customizado completo antes de salvar no Realtime Data
   assert.equal(invalido.errors.length, 2);
 });
 
-test('7. Deve validar contribuição de convidado com observação sanitizada', () => {
+test('9. Deve validar contribuição de convidado com observação sanitizada', () => {
   const ok = validateContribution({
     guestId: 1730000000,
     qtd: '1,5',
-    obs: 'picanha <script>alert(1)</script>'
+    obs: 'picanha + linguiça 14:00h <script>alert(1)</script>'
   });
   assert.equal(ok.valid, true);
   assert.equal(ok.sanitized.qtd, 1.5);
-  assert.equal(ok.sanitized.obs.includes('<'), false);
+  assert.equal(ok.sanitized.obs, 'picanha + linguiça 14:00h scriptalert(1)/script');
 });

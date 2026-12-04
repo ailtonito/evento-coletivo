@@ -120,7 +120,15 @@ let linkInvalido = false;
 
 function lerParamsURL(){
   const p = new URLSearchParams(location.search);
-  return { evento: p.get('evento'), l: p.get('l') };
+  const rawEvento = p.get('evento') || '';
+  const rawL = p.get('l') || '';
+  if (typeof EventoSecurity !== 'undefined') {
+    return {
+      evento: EventoSecurity.sanitizeFirebaseId(rawEvento) || null,
+      l: EventoSecurity.sanitizeFirebaseId(rawL) || null
+    };
+  }
+  return { evento: rawEvento || null, l: rawL || null };
 }
 
 function iniciarDemonstracao(){
@@ -302,7 +310,13 @@ function voltarParaMeusEventos(){
 
 function alterarDataEvento(novaData){
   if(!podeExcluirEvento()) return;
-  if(!novaData) { alert('Escolha uma data válida.'); return; }
+  if (typeof EventoSecurity !== 'undefined') {
+    const checkData = EventoSecurity.sanitizeDateISO(novaData);
+    if (!checkData.valid) { alert(checkData.error); return; }
+    novaData = checkData.value;
+  } else if(!novaData) {
+    alert('Escolha uma data válida.'); return;
+  }
   const donoUid = state.eventoMeta && state.eventoMeta.donoUid;
   const updates = {};
   updates['eventos/' + state.eventoId + '/meta/dataEvento'] = novaData;
@@ -749,9 +763,16 @@ function restaurarTodosItensPadrao(){
 }
 
 function adicionarConvidado(){
-  const n = state.nomeInput.trim();
+  let n = state.nomeInput.trim();
+  let tipo = state.tipoInput;
+  if (typeof EventoSecurity !== 'undefined') {
+    const check = EventoSecurity.validateConvidado({ nome: n, tipo: tipo });
+    if (!check.valid) return;
+    n = check.sanitized.nome;
+    tipo = check.sanitized.tipo;
+  }
   if(!n) return;
-  state.convidados.push({id:Date.now(), nome:n, tipo:state.tipoInput});
+  state.convidados.push({id:Date.now(), nome:n, tipo:tipo});
   state.nomeInput=''; state.calculado=false;
   persistir();
   render();
@@ -801,7 +822,10 @@ function parseListaColada(texto, categoriaPadrao){
 }
 
 function processarListaColada(){
-  const entradas = parseListaColada(state.bulkText, state.bulkCategoria);
+  const brutas = parseListaColada(state.bulkText, state.bulkCategoria);
+  const entradas = (typeof EventoSecurity !== 'undefined')
+    ? brutas.map(e => EventoSecurity.validateConvidado(e)).filter(r => r.valid).map(r => r.sanitized)
+    : brutas;
   if(!entradas.length) return;
 
   // detecta nomes repetidos (dentro do lote e contra a lista já existente)
@@ -832,8 +856,11 @@ function setPendingTipo(idx, valor){
   state.pendingImport.entries[idx].tipo = valor;
 }
 function confirmarImportacao(){
-  const entradas = state.pendingImport.entries.filter(e=>e.nome.trim());
-  entradas.forEach((e,i)=> state.convidados.push({id:Date.now()+i, nome:e.nome.trim(), tipo:e.tipo}) );
+  const entradas = state.pendingImport.entries
+    .map(e => (typeof EventoSecurity !== 'undefined') ? EventoSecurity.validateConvidado(e) : { valid: !!e.nome.trim(), sanitized: { nome: e.nome.trim(), tipo: e.tipo } })
+    .filter(r => r.valid)
+    .map(r => r.sanitized);
+  entradas.forEach((e,i)=> state.convidados.push({id:Date.now()+i, nome:e.nome, tipo:e.tipo}) );
   state.pendingImport = null;
   state.bulkText=''; state.calculado=false;
   persistir();
@@ -853,10 +880,16 @@ function ajustarProporcao(delta){
 
 function adicionarItemCustom(){
   const f = state.customForm;
-  const n = f.nome.trim();
-  const qtd = Number(f.qtd);
-  if(!n || !qtd || qtd<=0) return;
-  state.customItems.push({nome:n, unidade:f.unidade, necessario:qtd, categoria:f.categoria});
+  if (typeof EventoSecurity !== 'undefined') {
+    const check = EventoSecurity.validateCustomItem(f);
+    if (!check.valid) { alert(check.errors.join('\n')); return; }
+    state.customItems.push(check.sanitized);
+  } else {
+    const n = f.nome.trim();
+    const qtd = Number(f.qtd);
+    if(!n || !qtd || qtd<=0) return;
+    state.customItems.push({nome:n, unidade:f.unidade, necessario:qtd, categoria:f.categoria});
+  }
   state.customForm = {nome:'', unidade:'kg', qtd:'', categoria:f.categoria};
   persistir();
   render();
@@ -871,11 +904,21 @@ function removerItemCustom(nome){
 function adicionarContribuicao(itemNome){
   const d = state.draft[itemNome];
   if(!d || !d.guestId || !d.qtd) return;
-  const qtd = Number(d.qtd);
-  if(!qtd || qtd<=0) return;
+  let guestId = Number(d.guestId);
+  let qtd = Number(d.qtd);
+  let obs = (d.obs||'').trim();
+  if (typeof EventoSecurity !== 'undefined') {
+    const check = EventoSecurity.validateContribution({ guestId: d.guestId, qtd: d.qtd, obs: d.obs });
+    if (!check.valid) { alert(check.errors.join('\n')); return; }
+    guestId = check.sanitized.guestId;
+    qtd = check.sanitized.qtd;
+    obs = check.sanitized.obs;
+  } else if(!qtd || qtd<=0) {
+    return;
+  }
   const id = itemNome+'-'+Date.now();
   if(!state.contributions[itemNome]) state.contributions[itemNome]=[];
-  state.contributions[itemNome].push({id, guestId:Number(d.guestId), qtd, obs:(d.obs||'').trim()});
+  state.contributions[itemNome].push({id, guestId, qtd, obs});
   state.draft[itemNome] = {guestId:'', qtd:'', obs:''};
   persistir();
   render();

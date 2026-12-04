@@ -17,6 +17,7 @@
   var CONTROL_CHARS_REGEX = /[\u0000-\u001F\u007F-\u009F]/g;
   var EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
   var LINK_ID_REGEX = /^[a-zA-Z0-9_-]{4,40}$/;
+  var DATE_ISO_REGEX = /^\d{4}-\d{2}-\d{2}$/;
   var TIPOS_CONVIDADO_VALIDOS = ['adulto', 'adolescente', 'crianca'];
   var UNIDADES_VALIDAS = ['kg', 'L', 'un', 'latas'];
   var CATEGORIAS_VALIDAS = ['Carnes', 'Acompanhamentos', 'Bebidas', 'Suprimentos', 'Outros'];
@@ -40,6 +41,46 @@
     if (typeof id !== 'string') return '';
     var cleaned = id.trim();
     return LINK_ID_REGEX.test(cleaned) ? cleaned : '';
+  }
+
+  function extractSafeLinkId(rawInput) {
+    if (typeof rawInput !== 'string') return '';
+    var bruto = rawInput.trim();
+    if (!bruto) return '';
+
+    var id = '';
+    try {
+      var url = new URL(bruto.indexOf('://') !== -1 ? bruto : 'https://x.com/?' + bruto.replace(/^\?/, ''));
+      id = url.searchParams.get('l') || '';
+    } catch (e) {
+      id = bruto;
+    }
+
+    if (!id) {
+      id = bruto;
+    }
+
+    return sanitizeFirebaseId(id);
+  }
+
+  function sanitizeDateISO(dateStr) {
+    if (typeof dateStr !== 'string') {
+      return { valid: false, value: '', error: 'Data inválida.' };
+    }
+    var cleaned = dateStr.trim();
+    if (!DATE_ISO_REGEX.test(cleaned)) {
+      return { valid: false, value: '', error: 'Formato de data inválido (use AAAA-MM-DD).' };
+    }
+    var parts = cleaned.split('-').map(Number);
+    var parsed = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+    var isRealDate = parsed.getUTCFullYear() === parts[0]
+      && (parsed.getUTCMonth() + 1) === parts[1]
+      && parsed.getUTCDate() === parts[2];
+
+    if (!isRealDate) {
+      return { valid: false, value: '', error: 'Data inexistente no calendário.' };
+    }
+    return { valid: true, value: cleaned, error: null };
   }
 
   function sanitizeEmail(email) {
@@ -147,6 +188,8 @@
   return {
     sanitizeText: sanitizeText,
     sanitizeFirebaseId: sanitizeFirebaseId,
+    extractSafeLinkId: extractSafeLinkId,
+    sanitizeDateISO: sanitizeDateISO,
     sanitizeEmail: sanitizeEmail,
     sanitizeQuantity: sanitizeQuantity,
     validateConvidado: validateConvidado,
