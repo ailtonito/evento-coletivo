@@ -151,9 +151,20 @@ function entrarComEmailSenha(){
 }
 function criarContaEmailSenha(){
   portalState.erroAuth = '';
-  if(!portalState.formNome.trim()){ portalState.erroAuth = 'Digite seu nome.'; renderPortal(); return; }
-  firebase.auth().createUserWithEmailAndPassword(portalState.formEmail, portalState.formSenha).then(cred=>{
-    return cred.user.updateProfile({ displayName: portalState.formNome.trim() });
+  const nomeLimpo = (typeof EventoSecurity !== 'undefined')
+    ? EventoSecurity.sanitizeText(portalState.formNome, 80)
+    : portalState.formNome.trim();
+  if(!nomeLimpo){ portalState.erroAuth = 'Digite um nome válido.'; renderPortal(); return; }
+  let emailLimpo = portalState.formEmail.trim();
+  if (typeof EventoSecurity !== 'undefined') {
+    const emailCheck = EventoSecurity.sanitizeEmail(emailLimpo);
+    if (!emailCheck.valid) { portalState.erroAuth = emailCheck.error; renderPortal(); return; }
+    emailLimpo = emailCheck.value;
+  }
+  portalState.formNome = nomeLimpo;
+  portalState.formEmail = emailLimpo;
+  firebase.auth().createUserWithEmailAndPassword(emailLimpo, portalState.formSenha).then(cred=>{
+    return cred.user.updateProfile({ displayName: nomeLimpo });
   }).then(()=>{
     notificarAdminPorEmail();
   }).catch(err=>{
@@ -190,8 +201,14 @@ function traduzErroAuth(err){
 }
 
 function notificarAdminPorEmail(){
-  const email = portalState.formEmail || (firebase.auth().currentUser && firebase.auth().currentUser.email) || '';
-  const nome = portalState.formNome || (firebase.auth().currentUser && firebase.auth().currentUser.displayName) || '';
+  const rawEmail = portalState.formEmail || (firebase.auth().currentUser && firebase.auth().currentUser.email) || '';
+  const rawNome = portalState.formNome || (firebase.auth().currentUser && firebase.auth().currentUser.displayName) || '';
+  const email = (typeof EventoSecurity !== 'undefined' && EventoSecurity.sanitizeEmail(rawEmail).valid)
+    ? EventoSecurity.sanitizeEmail(rawEmail).value
+    : rawEmail.trim();
+  const nome = (typeof EventoSecurity !== 'undefined')
+    ? EventoSecurity.sanitizeText(rawNome, 80)
+    : rawNome.trim();
   const btn = document.getElementById('btn-notificar-admin');
 
   const emailjsConfigurado = typeof emailjs !== 'undefined'
@@ -240,10 +257,18 @@ function excluirUsuario(uid, nome){
 
 // ---- eventos (usuário aprovado ou admin) ----
 function criarEventoNovo(){
-  const nome = (portalState.novoEventoNome || '').trim();
-  const data = portalState.novoEventoData;
-  if(!nome){ portalState.mensagem = 'Dê um nome pro evento (ex: Churrasco do Ano Novo).'; renderPortal(); return; }
-  if(!data){ portalState.mensagem = 'Escolha a data em que o evento vai acontecer.'; renderPortal(); return; }
+  const nome = (typeof EventoSecurity !== 'undefined')
+    ? EventoSecurity.sanitizeText(portalState.novoEventoNome, 120)
+    : (portalState.novoEventoNome || '').trim();
+  let data = portalState.novoEventoData;
+  if(!nome){ portalState.mensagem = 'Dê um nome válido pro evento (ex: Churrasco do Ano Novo).'; renderPortal(); return; }
+  if (typeof EventoSecurity !== 'undefined') {
+    const checkData = EventoSecurity.sanitizeDateISO(data);
+    if(!checkData.valid){ portalState.mensagem = checkData.error; renderPortal(); return; }
+    data = checkData.value;
+  } else if(!data){
+    portalState.mensagem = 'Escolha a data em que o evento vai acontecer.'; renderPortal(); return;
+  }
   const user = firebase.auth().currentUser;
   const id = gerarIdEvento();
   const linkEdicaoId = gerarIdEvento();
@@ -280,12 +305,9 @@ function excluirEventoAdminPortal(id, donoUid, linkEdicaoId, linkVisualizacaoId)
 function reivindicarLink(){
   const bruto = (document.getElementById('input-reivindicar-link').value || '').trim();
   if(!bruto){ alert('Cole o link ou o código que você recebeu.'); return; }
-  let id = null;
-  try{
-    const url = new URL(bruto.includes('://') ? bruto : 'https://x.com/?' + bruto.replace(/^\?/,''));
-    id = url.searchParams.get('l');
-  }catch(e){ /* não é uma URL válida, tratamos como código puro abaixo */ }
-  if(!id) id = bruto.replace(/[^a-zA-Z0-9]/g,''); // sobrou só o código, sem link
+  const id = (typeof EventoSecurity !== 'undefined')
+    ? EventoSecurity.extractSafeLinkId(bruto)
+    : bruto.replace(/[^a-zA-Z0-9_-]/g,'');
   if(!id){ alert('Não consegui reconhecer esse link/código. Confira e tente de novo.'); return; }
   location.href = location.pathname + '?l=' + id;
 }
