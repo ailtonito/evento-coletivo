@@ -1,6 +1,6 @@
 {
   "name": "evento-coletivo",
-  "version": "0.24.0",
+  "version": "0.25.0",
   "description": "Governança, sanitização e testes automatizados para o Evento Colaborativo",
   "private": true,
   "scripts": {

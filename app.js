@@ -707,7 +707,21 @@ function ajustarFonte(dir){
 }
 
 const ORGANIZADOR = { nome:'Ailton Oliveira', telefone:'(11) 91531-4650' };
-const APP_VERSION = 'v0.24';
+const APP_VERSION = 'v0.25';
+const APP_NOVIDADE_TEXTO = 'Novidade na v0.25: agora você pode colar listas direto do WhatsApp (com nomes, itens e quantidades) e revisar tudo antes de importar!';
+let novidadeDispensada = (localStorage.getItem('evento-versao-vista') === APP_VERSION);
+
+function dispensarNovidade(){
+  novidadeDispensada = true;
+  try { localStorage.setItem('evento-versao-vista', APP_VERSION); } catch(e) {}
+  render();
+}
+
+function compartilharNovidadeWhatsApp(){
+  const urlApp = window.location.origin + window.location.pathname;
+  const texto = encodeURIComponent('🔥 *Evento Colaborativo (' + APP_VERSION + ')*\n\n' + APP_NOVIDADE_TEXTO + '\n\nAcesse: ' + urlApp);
+  window.open('https://wa.me/?text=' + texto, '_blank');
+}
 
 function fmt(v,u){ const casas = (u==='un'||u==='latas')?0:1; return v.toFixed(casas).replace('.',','); }
 
@@ -1342,6 +1356,21 @@ function render(){
         </div>
         <button class="btn-flame" ${state.convidados.length===0?'disabled':''} onclick="calcular()">Fechar lista e calcular</button>
       </section>
+
+      ${!novidadeDispensada ? `
+        <section class="card no-print" style="border:1px solid rgba(242,169,59,.45);background:linear-gradient(135deg,rgba(242,169,59,.12),rgba(255,255,255,.02));">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
+            <div>
+              <div style="font-size:0.75rem;font-weight:700;color:#f2a93b;letter-spacing:.04em;">✨ NOVIDADE DA VERSÃO ${APP_VERSION}</div>
+              <p style="margin:6px 0 10px;font-size:0.85rem;line-height:1.45;">${esc(APP_NOVIDADE_TEXTO)}</p>
+            </div>
+          </div>
+          <div class="row" style="gap:8px;">
+            <button type="button" class="btn-primary" style="font-size:0.8rem;padding:6px 12px;" onclick="dispensarNovidade()">Entendi</button>
+            <button type="button" class="btn-ghost" style="font-size:0.8rem;padding:6px 12px;" onclick="compartilharNovidadeWhatsApp()">📲 Compartilhar no WhatsApp</button>
+          </div>
+        </section>
+      ` : ''}
 
       <section class="card no-print">
         <div class="sec-title disp">📋 ADICIONAR VÁRIOS DE UMA VEZ</div>

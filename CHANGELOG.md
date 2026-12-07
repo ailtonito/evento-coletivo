@@ -2,7 +2,12 @@
 
 Formato: `vMAJOR.MINOR` (enquanto o projeto é pré-lançamento, só sobe o MINOR a cada atualização entregue). O número exibido no rodapé do app (`APP_VERSION` em `app.js`) sempre reflete a versão mais recente desta lista.
 
-## v0.24 — atual
+## v0.25 — atual
+- **Importação inteligente de listas do WhatsApp** — novo seletor na seção "Adicionar vários de uma vez" para colar mensagens livres do WhatsApp contendo convidados, grupos e itens com quantidades, exibindo uma tabela de revisão editável antes de importar.
+- **Banner automático de novidade da versão** — ao abrir o app pela primeira vez após uma atualização, o usuário vê um aviso destacando o que há de novo e pode compartilhar no WhatsApp com um toque.
+- **Notificação de novidades no Painel Admin** — novo cartão para avisar os usuários aprovados sobre novidades da versão (via template dedicado no EmailJS ou envio rápido em cópia oculta).
+
+## v0.24
 - **Aviso ao organizador agora é automático** — integrei o EmailJS (serviço gratuito de envio de e-mail direto do navegador). Quando alguém pede acesso, o e-mail sai sozinho pro organizador, sem precisar abrir nenhum app ou site de e-mail. Enquanto o EmailJS não for configurado no `firebase-config.js`, o app continua funcionando com o método antigo (abrir e-mail) como reserva automática.
 
 ## v0.23

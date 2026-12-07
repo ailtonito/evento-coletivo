@@ -530,6 +530,18 @@ function telaAdmin(){
       </section>
 
       <section class="card">
+        <div class="sec-title disp">📢 NOTIFICAR USUÁRIOS SOBRE NOVIDADE</div>
+        <p style="font-size:0.8125rem;color:var(--muted);margin-top:-4px;">
+          Envie um aviso sobre a versão atual (<b>${typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'v0.25'}</b>) para os organizadores ativos.
+        </p>
+        <textarea id="admin-novidade-msg" rows="3" style="width:100%;background:var(--bg);border:1px solid rgba(245,237,228,.15);border-radius:8px;color:var(--text);padding:10px;font-size:0.8125rem;">${escPortal(typeof APP_NOVIDADE_TEXTO !== 'undefined' ? APP_NOVIDADE_TEXTO : 'Novidade no Evento Colaborativo: importação inteligente de listas do WhatsApp!')}</textarea>
+        <div class="row" style="margin-top:8px;align-items:center;">
+          <button type="button" id="btn-notificar-usuarios" class="btn-primary" onclick="notificarUsuariosNovidade()">📧 Avisar usuários aprovados</button>
+          <span style="font-size:0.75rem;color:var(--muted);">${outrosUsuarios.filter(u => u.aprovado && !u.suspenso && !u.recusado && u.email).length} destinatário(s) ativo(s)</span>
+        </div>
+      </section>
+
+      <section class="card">
         <div class="sec-title disp">📋 TODOS OS EVENTOS</div>
         ${eventos.length === 0 ? `<p style="color:var(--muted);font-size:0.875rem;">Nenhum evento criado ainda.</p>` : eventos.map(ev => `
           <div class="item-row">
@@ -549,6 +561,70 @@ function telaAdmin(){
       <button class="btn-ghost" style="width:100%;" onclick="logoutPortal()">Sair</button>
     </div>
   `;
+}
+
+async function notificarUsuariosNovidade(){
+  const ativos = (portalState.todosUsuarios || []).filter(u => u.aprovado && !u.suspenso && !u.recusado && u.email);
+  if (!ativos.length) {
+    alert('Nenhum usuário aprovado com e-mail cadastrado para notificar.');
+    return;
+  }
+  const campoMsg = document.getElementById('admin-novidade-msg');
+  const rawMsg = campoMsg ? campoMsg.value : '';
+  const msgLimpa = (typeof EventoSecurity !== 'undefined') ? EventoSecurity.sanitizeText(rawMsg, 500) : rawMsg.trim();
+  if (!msgLimpa) {
+    alert('Escreva a mensagem da novidade antes de enviar.');
+    return;
+  }
+
+  const emailsValidos = ativos
+    .map(u => {
+      if (typeof EventoSecurity !== 'undefined') {
+        const check = EventoSecurity.sanitizeEmail(u.email);
+        return check.valid ? { email: check.value, nome: EventoSecurity.sanitizeText(u.nome || 'Organizador', 80) } : null;
+      }
+      return { email: u.email.trim(), nome: (u.nome || 'Organizador').trim() };
+    })
+    .filter(Boolean);
+
+  if (!emailsValidos.length) {
+    alert('Nenhum e-mail válido encontrado entre os usuários aprovados.');
+    return;
+  }
+
+  const versaoAtual = (typeof APP_VERSION !== 'undefined') ? APP_VERSION : 'v0.25';
+  const urlApp = window.location.origin + window.location.pathname;
+  const temTemplateNovidades = typeof emailjs !== 'undefined'
+    && typeof EMAILJS_SERVICE_ID !== 'undefined' && EMAILJS_SERVICE_ID !== 'COLE_AQUI'
+    && typeof EMAILJS_NOVIDADES_TEMPLATE_ID !== 'undefined' && EMAILJS_NOVIDADES_TEMPLATE_ID !== 'COLE_AQUI';
+
+  if (temTemplateNovidades) {
+    if (!confirm('Enviar e-mail automático via EmailJS para ' + emailsValidos.length + ' usuário(s) aprovado(s)?')) return;
+    const btn = document.getElementById('btn-notificar-usuarios');
+    if (btn) { btn.disabled = true; btn.textContent = 'Enviando...'; }
+    let enviados = 0;
+    for (const dest of emailsValidos) {
+      try {
+        await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_NOVIDADES_TEMPLATE_ID, {
+          to_email: dest.email,
+          to_name: dest.nome,
+          version: versaoAtual,
+          message: msgLimpa + '\n\nAcesse o app: ' + urlApp
+        });
+        enviados++;
+      } catch (e) {
+        console.warn('Falha ao enviar novidade para ' + dest.email, e);
+      }
+    }
+    if (btn) { btn.disabled = false; btn.textContent = '📧 Avisar usuários aprovados'; }
+    alert('Concluído! ' + enviados + ' de ' + emailsValidos.length + ' e-mail(s) enviado(s).');
+    return;
+  }
+
+  const bcc = encodeURIComponent(emailsValidos.map(d => d.email).join(','));
+  const assunto = encodeURIComponent('Novidade no Evento Colaborativo (' + versaoAtual + ')');
+  const corpo = encodeURIComponent('Olá!\n\n' + msgLimpa + '\n\nAcesse agora: ' + urlApp + '\n\nAbraços,\n' + ORGANIZADOR.nome);
+  window.open('mailto:' + ORGANIZADOR_EMAIL + '?bcc=' + bcc + '&subject=' + assunto + '&body=' + corpo, '_blank');
 }
 
 iniciarPortal();

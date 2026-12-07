@@ -42,3 +42,7 @@ Considere como **Alteração Crítica**:
 **Ação obrigatória diante de dúvida ou alteração crítica:**
 - **PARE** a geração de código definitivo.
 - Apresente um resumo objetivo do risco, as opções disponíveis e faça perguntas diretas ao desenvolvedor (**Ailton**) antes de prosseguir (ou prepare o resumo técnico pronto para envio por e-mail).
+
+
+## Regra de Versionamento Obrigatória
+- Sempre que uma nova funcionalidade ou correção for concluída, incrementar `APP_VERSION` em `app.js` (ex.: `v0.25`), atualizar `version` em `package.json` e registrar o resumo no topo do `CHANGELOG.md`.
