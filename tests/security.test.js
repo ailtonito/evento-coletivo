@@ -9,7 +9,8 @@ const {
   sanitizeQuantity,
   validateConvidado,
   validateCustomItem,
-  validateContribution
+  validateContribution,
+  parseWhatsAppList
 } = require('../src/security.js');
 
 test('1. Deve bloquear XSS e caracteres perigosos preservando acentos, + e :', () => {
@@ -106,4 +107,60 @@ test('9. Deve validar contribuição de convidado com observação sanitizada', 
   assert.equal(ok.valid, true);
   assert.equal(ok.sanitized.qtd, 1.5);
   assert.equal(ok.sanitized.obs, 'picanha + linguiça 14:00h scriptalert(1)/script');
+});
+
+test('10. Deve interpretar lista real do WhatsApp com múltiplos formatos e grupos', () => {
+  const listaNatal = `
+NATAL NA CASA DA TIA VANESSA E TWO LÊ
+
+Jessica - Sobremesa  de chocolate.
+
+Jennifer - 2 pudins 2 mousses              Ana 2 cheste
+
+Rafaela - Sobremesa e refrigerante 
+
+Angela - Arroz de forno
+
+Keli - 12 refrigerante
+
+Hebert e fernanda- Sobre coxa ao forno e 1 mouse de maracuja
+
+Darlene e Tia Lena 
+salada de maionese e salpicão.
+
+Tia Tina  CHESTER E  UM  PEDAÇO DE  PERNIL
+
+Priscila  , Sandra  e Tom 
+
+Lombo e Farofa e descartáveis  .
+`;
+
+  const parsed = parseWhatsAppList(listaNatal);
+  assert.equal(parsed.length, 10, 'Deve extrair os 10 grupos/participantes ignorando o título');
+
+  assert.deepEqual(parsed[0].convidados, ['Jessica']);
+  assert.equal(parsed[0].itens[0].nome, 'Sobremesa de chocolate');
+
+  assert.deepEqual(parsed[1].convidados, ['Jennifer']);
+  assert.equal(parsed[1].itens.length, 2);
+  assert.equal(parsed[1].itens[0].qtd, 2);
+
+  assert.deepEqual(parsed[2].convidados, ['Ana']);
+  assert.equal(parsed[2].itens[0].qtd, 2);
+  assert.equal(parsed[2].itens[0].nome, 'cheste');
+
+  assert.deepEqual(parsed[5].convidados, ['Keli']);
+  assert.equal(parsed[5].itens[0].qtd, 12);
+
+  assert.deepEqual(parsed[6].convidados, ['Hebert', 'fernanda']);
+  assert.equal(parsed[6].itens.length, 2);
+
+  assert.deepEqual(parsed[7].convidados, ['Darlene', 'Tia Lena']);
+  assert.equal(parsed[7].itens.length, 2);
+
+  assert.deepEqual(parsed[8].convidados, ['Tia Tina']);
+  assert.equal(parsed[8].itens.length, 2);
+
+  assert.deepEqual(parsed[9].convidados, ['Priscila', 'Sandra', 'Tom']);
+  assert.equal(parsed[9].itens.length, 3);
 });

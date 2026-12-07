@@ -185,8 +185,132 @@
     };
   }
 
+
+  function splitGuestNames(rawNames) {
+    var cleaned = sanitizeText(rawNames, 160);
+    if (!cleaned) return [];
+    return cleaned
+      .split(/\s*,\s*|\s+e\s+/i)
+      .map(function (n) { return sanitizeText(n, 80); })
+      .filter(function (n) { return n.length >= 2; });
+  }
+
+  function parseItemTokens(rawItems) {
+    var cleaned = sanitizeText(rawItems, 240).replace(/\.+$/, '').trim();
+    if (!cleaned) return [];
+    var parts = cleaned.split(/\s*,\s*|\s+e\s+/i);
+    var results = [];
+    for (var i = 0; i < parts.length; i++) {
+      var seg = parts[i].trim();
+      if (!seg) continue;
+      var multiNum = seg.match(/\d+[.,]?\d*\s+[^\d]+/g);
+      if (multiNum && multiNum.length > 1) {
+        for (var j = 0; j < multiNum.length; j++) {
+          var m = multiNum[j].trim().match(/^(\d+[.,]?\d*)\s+(.+)$/);
+          if (m) {
+            var qCheck = sanitizeQuantity(m[1]);
+            results.push({
+              nome: sanitizeText(m[2], 80),
+              qtd: qCheck.valid ? qCheck.value : 1,
+              unidade: 'un'
+            });
+          }
+        }
+        continue;
+      }
+      var singleMatch = seg.match(/^(\d+[.,]?\d*)\s+(.+)$/);
+      if (singleMatch) {
+        var qSingle = sanitizeQuantity(singleMatch[1]);
+        results.push({
+          nome: sanitizeText(singleMatch[2], 80),
+          qtd: qSingle.valid ? qSingle.value : 1,
+          unidade: 'un'
+        });
+      } else {
+        results.push({
+          nome: sanitizeText(seg, 80),
+          qtd: 1,
+          unidade: 'un'
+        });
+      }
+    }
+    return results.filter(function (it) { return it.nome.length >= 2; });
+  }
+
+  /**
+   * Interpreta listas livres coladas do WhatsApp contendo convidados e itens.
+   */
+  function parseWhatsAppList(rawText) {
+    if (typeof rawText !== 'string' || !rawText.trim()) return [];
+    var lines = rawText.split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean);
+    var entries = [];
+    var pendingGuests = null;
+
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+
+      if (i === 0 && line === line.toUpperCase() && line.indexOf('-') === -1 && !/\d/.test(line) && line.length > 18) {
+        continue;
+      }
+
+      var subSegments = line.split(/\s{4,}/).map(function (s) { return s.trim(); }).filter(Boolean);
+
+      for (var s = 0; s < subSegments.length; s++) {
+        var seg = subSegments[s];
+        var guestPart = '';
+        var itemPart = '';
+
+        var dashMatch = seg.match(/^(.+?)\s*[-–—]\s*(.+)$/);
+        if (dashMatch) {
+          guestPart = dashMatch[1];
+          itemPart = dashMatch[2];
+        } else if (seg.indexOf(',') === -1) {
+          var capsItemMatch = seg.match(/^([A-ZÀ-Ý][a-zà-ÿ]+(?:\s+[A-ZÀ-Ý][a-zà-ÿ]+){0,2})\s{2,}([A-ZÀ-Ý0-9].+)$/);
+          if (capsItemMatch) {
+            guestPart = capsItemMatch[1];
+            itemPart = capsItemMatch[2];
+          } else {
+            var numSplitMatch = seg.match(/^([A-Za-zÀ-ÿ]+(?:\s+[A-Za-zÀ-ÿ]+){0,2})\s+(\d+[.,]?\d*\s+.+)$/);
+            if (numSplitMatch) {
+              guestPart = numSplitMatch[1];
+              itemPart = numSplitMatch[2];
+            }
+          }
+        }
+
+        if (guestPart && itemPart) {
+          if (pendingGuests) {
+            entries.push({ convidados: pendingGuests, itens: [] });
+            pendingGuests = null;
+          }
+          var guests = splitGuestNames(guestPart);
+          var items = parseItemTokens(itemPart);
+          if (guests.length) {
+            entries.push({ convidados: guests, itens: items });
+          }
+        } else if (pendingGuests) {
+          var contItems = parseItemTokens(seg);
+          entries.push({ convidados: pendingGuests, itens: contItems });
+          pendingGuests = null;
+        } else {
+          var possibleGuests = splitGuestNames(seg);
+          if (possibleGuests.length) {
+            pendingGuests = possibleGuests;
+          }
+        }
+      }
+    }
+
+    if (pendingGuests) {
+      entries.push({ convidados: pendingGuests, itens: [] });
+    }
+
+    return entries;
+  }
+
   return {
     sanitizeText: sanitizeText,
+    parseWhatsAppList: parseWhatsAppList,
     sanitizeFirebaseId: sanitizeFirebaseId,
     extractSafeLinkId: extractSafeLinkId,
     sanitizeDateISO: sanitizeDateISO,

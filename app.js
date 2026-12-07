@@ -40,7 +40,9 @@ let state = {
   customForm:{nome:'', unidade:'kg', qtd:'', categoria:'Carnes'},
   proporcao: 1, // multiplicador global aplicado aos itens calculados por fórmula
   bulkText:'', bulkCategoria:'adulto',
+  bulkMode:'whatsapp', // 'whatsapp' (Nomes + Itens) | 'nomes' (Só lista de nomes)
   pendingImport:null, // {entries:[{nome,tipo}], duplicates:[nome,...]}
+  pendingWhatsApp:null, // [{convidados:[...], itens:[{nome,qtd,unidade,categoria}]}]
   tema: localStorage.getItem('churrasco-tema') || 'brasa',
   fontScale: Number(localStorage.getItem('churrasco-fonte')) || 1,
   settingsOpen: false,
@@ -822,6 +824,28 @@ function parseListaColada(texto, categoriaPadrao){
 }
 
 function processarListaColada(){
+  if (state.bulkMode === 'whatsapp') {
+    if (typeof EventoSecurity === 'undefined' || typeof EventoSecurity.parseWhatsAppList !== 'function') {
+      alert('Módulo de leitura do WhatsApp não carregado. Recarregue a página.');
+      return;
+    }
+    const grupos = EventoSecurity.parseWhatsAppList(state.bulkText);
+    if (!grupos.length) {
+      alert('Não encontrei nomes ou itens válidos no texto colado.');
+      return;
+    }
+    state.pendingWhatsApp = grupos.map(g => ({
+      convidados: [...g.convidados],
+      itens: (g.itens || []).map(it => ({
+        nome: it.nome,
+        qtd: it.qtd || 1,
+        unidade: it.unidade || 'un',
+        categoria: 'Outros'
+      }))
+    }));
+    render();
+    return;
+  }
   const brutas = parseListaColada(state.bulkText, state.bulkCategoria);
   const entradas = (typeof EventoSecurity !== 'undefined')
     ? brutas.map(e => EventoSecurity.validateConvidado(e)).filter(r => r.valid).map(r => r.sanitized)
@@ -868,6 +892,89 @@ function confirmarImportacao(){
 }
 function cancelarImportacao(){
   state.pendingImport = null;
+  render();
+}
+
+function setWhatsAppConvidados(gIdx, valor){
+  if (!state.pendingWhatsApp || !state.pendingWhatsApp[gIdx]) return;
+  state.pendingWhatsApp[gIdx].convidados = valor.split(',').map(s => s.trim()).filter(Boolean);
+}
+function setWhatsAppItemCampo(gIdx, iIdx, campo, valor){
+  if (!state.pendingWhatsApp || !state.pendingWhatsApp[gIdx] || !state.pendingWhatsApp[gIdx].itens[iIdx]) return;
+  state.pendingWhatsApp[gIdx].itens[iIdx][campo] = valor;
+}
+function removerWhatsAppItem(gIdx, iIdx){
+  if (!state.pendingWhatsApp || !state.pendingWhatsApp[gIdx]) return;
+  state.pendingWhatsApp[gIdx].itens.splice(iIdx, 1);
+  render();
+}
+function cancelarImportacaoWhatsApp(){
+  state.pendingWhatsApp = null;
+  render();
+}
+function confirmarImportacaoWhatsApp(){
+  if (!state.pendingWhatsApp || !state.pendingWhatsApp.length) return;
+  const baseTs = Date.now();
+  let seq = 0;
+  const nomesItensExistentes = new Set([
+    ...CATALOGO.flatMap(c => c.itens.map(i => normalizar(i.nome))),
+    ...state.customItems.map(i => normalizar(i.nome))
+  ]);
+
+  state.pendingWhatsApp.forEach(grupo => {
+    const nomesValidos = (grupo.convidados || [])
+      .map(n => (typeof EventoSecurity !== 'undefined') ? EventoSecurity.sanitizeText(n, 80) : n.trim())
+      .filter(Boolean);
+    if (!nomesValidos.length) return;
+
+    const idsCriados = [];
+    nomesValidos.forEach(nome => {
+      const novoId = baseTs + (++seq);
+      state.convidados.push({ id: novoId, nome, tipo: 'adulto' });
+      idsCriados.push(novoId);
+    });
+
+    const responsavelId = idsCriados[0];
+    const obsGrupo = nomesValidos.length > 1 ? ('com ' + nomesValidos.slice(1).join(', ')) : '';
+
+    (grupo.itens || []).forEach(it => {
+      const itemLimpo = (typeof EventoSecurity !== 'undefined')
+        ? EventoSecurity.validateCustomItem({
+            nome: it.nome,
+            unidade: it.unidade || 'un',
+            qtd: it.qtd || 1,
+            categoria: it.categoria || 'Outros'
+          })
+        : { valid: !!it.nome.trim(), sanitized: { nome: it.nome.trim(), unidade: it.unidade || 'un', necessario: Number(it.qtd) || 1, categoria: it.categoria || 'Outros' } };
+
+      if (!itemLimpo.valid) return;
+      const s = itemLimpo.sanitized;
+      const chaveNorm = normalizar(s.nome);
+
+      if (!nomesItensExistentes.has(chaveNorm)) {
+        state.customItems.push({
+          nome: s.nome,
+          unidade: s.unidade,
+          necessario: s.necessario,
+          categoria: s.categoria
+        });
+        nomesItensExistentes.add(chaveNorm);
+      }
+
+      if (!state.contributions[s.nome]) state.contributions[s.nome] = [];
+      state.contributions[s.nome].push({
+        id: s.nome + '-' + (baseTs + (++seq)),
+        guestId: responsavelId,
+        qtd: s.necessario,
+        obs: obsGrupo
+      });
+    });
+  });
+
+  state.pendingWhatsApp = null;
+  state.bulkText = '';
+  state.calculado = true;
+  persistir();
   render();
 }
 function calcular(){ state.calculado = true; persistir(); render(); }
@@ -1238,18 +1345,55 @@ function render(){
 
       <section class="card no-print">
         <div class="sec-title disp">📋 ADICIONAR VÁRIOS DE UMA VEZ</div>
-        <p style="font-size:0.8125rem;color:var(--muted);margin-top:-6px;">
-          Cole uma lista numerada com seções "Adultos / Adolescentes / Crianças", ou uma lista simples separada por vírgula.
+        <div class="row" style="gap:6px;margin:6px 0 10px;">
+          <button type="button" class="${state.bulkMode==='whatsapp'?'btn-primary':'btn-ghost'}" style="font-size:0.78rem;padding:6px 10px;" onclick="state.bulkMode='whatsapp';state.pendingImport=null;render()">📱 Lista do WhatsApp (Nomes + Itens)</button>
+          <button type="button" class="${state.bulkMode==='nomes'?'btn-primary':'btn-ghost'}" style="font-size:0.78rem;padding:6px 10px;" onclick="state.bulkMode='nomes';state.pendingWhatsApp=null;render()">👥 Só lista de nomes</button>
+        </div>
+        <p style="font-size:0.8125rem;color:var(--muted);margin-top:0;">
+          ${state.bulkMode==='whatsapp'
+            ? 'Cole a mensagem do WhatsApp com nomes e o que cada um vai levar (ex.: "Jessica - Sobremesa" ou "Keli - 12 refrigerante").'
+            : 'Cole uma lista numerada com seções "Adultos / Adolescentes / Crianças", ou uma lista simples separada por vírgula.'}
         </p>
-        <textarea rows="6" placeholder="Cole aqui a lista..." style="width:100%;background:var(--bg);border:1px solid rgba(245,237,228,.15);border-radius:8px;color:var(--text);padding:10px;font-size:0.8125rem;"
+        <textarea rows="6" placeholder="${state.bulkMode==='whatsapp'?'Cole aqui a mensagem do WhatsApp...':'Cole aqui a lista...'}" style="width:100%;background:var(--bg);border:1px solid rgba(245,237,228,.15);border-radius:8px;color:var(--text);padding:10px;font-size:0.8125rem;"
           oninput="state.bulkText=this.value">${esc(state.bulkText)}</textarea>
         <div class="row" style="margin-top:8px;">
-          <span style="font-size:0.8125rem;color:var(--muted);align-self:center;">Categoria padrão (se não houver seção no texto):</span>
-          <select onchange="state.bulkCategoria=this.value">
-            ${Object.entries(TIPOS).map(([k,v])=>`<option value="${k}" ${state.bulkCategoria===k?'selected':''}>${v.label}</option>`).join('')}
-          </select>
+          ${state.bulkMode==='nomes' ? `
+            <span style="font-size:0.8125rem;color:var(--muted);align-self:center;">Categoria padrão (se não houver seção no texto):</span>
+            <select onchange="state.bulkCategoria=this.value">
+              ${Object.entries(TIPOS).map(([k,v])=>`<option value="${k}" ${state.bulkCategoria===k?'selected':''}>${v.label}</option>`).join('')}
+            </select>
+          ` : '<span style="font-size:0.78rem;color:var(--muted);align-self:center;">Convidados e itens serão revisados antes de salvar.</span>'}
           <button class="btn-primary" onclick="processarListaColada()">Processar lista</button>
         </div>
+
+        ${state.pendingWhatsApp ? `
+          <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--line);">
+            <p style="font-size:0.8125rem;color:#4cd964;margin:0 0 10px;font-weight:600;">✔ Confira os convidados e itens identificados antes de importar:</p>
+            ${state.pendingWhatsApp.map((g, gIdx) => `
+              <div style="background:rgba(255,255,255,.03);border:1px solid var(--line);border-radius:8px;padding:10px;margin-bottom:10px;">
+                <div style="font-size:0.75rem;color:var(--muted);margin-bottom:4px;">Convidado(s) (separe por vírgula se houver mais de um):</div>
+                <input type="text" value="${esc(g.convidados.join(', '))}" oninput="setWhatsAppConvidados(${gIdx}, this.value)" style="width:100%;margin-bottom:8px;font-weight:600;">
+                ${g.itens.length ? g.itens.map((it, iIdx) => `
+                  <div class="row" style="gap:6px;margin-bottom:6px;align-items:center;">
+                    <input type="text" value="${esc(it.nome)}" oninput="setWhatsAppItemCampo(${gIdx},${iIdx},'nome',this.value)" style="flex:2;min-width:120px;" placeholder="Item">
+                    <input type="number" step="0.5" min="0.1" value="${it.qtd}" oninput="setWhatsAppItemCampo(${gIdx},${iIdx},'qtd',Number(this.value))" style="width:68px;" title="Quantidade">
+                    <select onchange="setWhatsAppItemCampo(${gIdx},${iIdx},'unidade',this.value)" style="width:68px;">
+                      ${['un','kg','L','latas'].map(u => `<option value="${u}" ${it.unidade===u?'selected':''}>${u}</option>`).join('')}
+                    </select>
+                    <select onchange="setWhatsAppItemCampo(${gIdx},${iIdx},'categoria',this.value)" style="width:118px;">
+                      ${['Carnes','Acompanhamentos','Bebidas','Suprimentos','Outros'].map(c => `<option value="${c}" ${it.categoria===c?'selected':''}>${c}</option>`).join('')}
+                    </select>
+                    <button type="button" class="btn-ghost" style="padding:4px 8px;color:#ff6b6b;" onclick="removerWhatsAppItem(${gIdx},${iIdx})" title="Remover item">✕</button>
+                  </div>
+                `).join('') : '<div style="font-size:0.75rem;color:var(--muted);">Nenhum item associado a este convidado.</div>'}
+              </div>
+            `).join('')}
+            <div class="row" style="margin-top:10px;">
+              <button type="button" class="btn-primary" onclick="confirmarImportacaoWhatsApp()">Confirmar e importar tudo</button>
+              <button type="button" class="btn-ghost" onclick="cancelarImportacaoWhatsApp()">Cancelar</button>
+            </div>
+          </div>
+        ` : ''}
 
         ${state.pendingImport ? `
           <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--line);">
