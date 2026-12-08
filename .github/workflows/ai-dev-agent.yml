@@ -1,1 +1,78 @@
+name: AI Dev Agent (Evento Coletivo)
 
+on:
+  issues:
+    types: [labeled]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  implement-issue:
+    if: >
+      (github.event_name == 'issues' && github.event.label.name == 'ai-agent') ||
+      (github.event_name == 'issue_comment' && !github.event.issue.pull_request && startsWith(github.event.comment.body, '/agent'))
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout da branch develop
+        uses: actions/checkout@v4
+        with:
+          ref: develop
+          fetch-depth: 0
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Reagir na Issue (Iniciado)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          gh issue comment "$ISSUE_NUMBER" --body "🤖 **Agente iniciado!** Analisando o repositório na branch \`develop\` para preparar o Pull Request..."
+
+      - name: Executar Agente Gemini
+        id: agent
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+        run: node .github/scripts/run-agent.mjs
+
+      - name: Criar Branch, Commit e Abrir Pull Request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+        run: |
+          BRANCH_NAME="agent/issue-${ISSUE_NUMBER}-$(date +%s)"
+          git config user.name "gemini-dev-agent[bot]"
+          git config user.email "gemini-dev-agent[bot]@users.noreply.github.com"
+
+          if [[ -z $(git status --porcelain) ]]; then
+            gh issue comment "$ISSUE_NUMBER" --body "⚠️ O agente analisou o pedido, mas nenhuma alteração de arquivo foi gerada. Verifique se a descrição da Issue possui detalhes suficientes."
+            exit 0
+          fi
+
+          git checkout -b "$BRANCH_NAME"
+          git add .
+          git commit -m "feat(agent): resolve #${ISSUE_NUMBER} - ${ISSUE_TITLE}"
+          git push -u origin "$BRANCH_NAME"
+
+          PR_URL=$(gh pr create \
+            --base develop \
+            --head "$BRANCH_NAME" \
+            --title "🤖 [Agente] #${ISSUE_NUMBER}: ${ISSUE_TITLE}" \
+            --body-file .github/scripts/pr-summary.md)
+
+          gh issue comment "$ISSUE_NUMBER" --body "✅ **Pull Request criado para revisão:** ${PR_URL}
+
+          Revise as alterações na branch \`${BRANCH_NAME}\` e teste antes de aprovar o merge em \`develop\`."
